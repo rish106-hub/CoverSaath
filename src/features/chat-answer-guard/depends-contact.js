@@ -150,6 +150,7 @@ export function readDependsContact(found) {
 // FOR LEGAL REVIEW: every user-visible string of the reason line. {A} and {B} are contact labels, never contact values.
 export const DEPENDS_REASON_COPY = Object.freeze({
   wording: "Why it depends: the printed lines are the plan's general text and do not settle your case on their own.",
+  own: 'Why it depends: the printed lines do not settle your case on their own.',
   none: 'Why it depends: I found no printed line that settles this.',
   settle: 'What settles it: your insurer can confirm whether this applies to you.',
   one: 'The {A} is shown with this answer.',
@@ -157,14 +158,27 @@ export const DEPENDS_REASON_COPY = Object.freeze({
 });
 
 /**
- * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (printed lines only), 'none' (no line found),
- * 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
+ * The reason line's `basis`, from everything the turn was built on (`items`: its wording lines and policy facts), never the card's capped
+ * source list. `user_declaration` does not mean unprinted: a confirmed printed reading and the pre-existing disease block carry it. So
+ * 'wording' (general text) needs insurer wording only, with no such block and no open conflict between readings (`otherPrint`); any other printed line is 'own'; 'none' (no printed line found)
+ * needs nothing used at all, the insurer wording read and a caller who may read policy facts. Everything else is 'rule' (no reason claimed).
+ */
+export function dependsReasonBasis({ items = [], otherPrint = false, wordingRead = false, mayReadFacts = false } = {}) {
+  if (items.some(item => item.tier === 'own_pdf')) return 'own';
+  const general = items.filter(item => item.tier === 'ida_wording').length;
+  if (general > 0) return general === items.length && !otherPrint ? 'wording' : 'own';
+  return items.length === 0 && !otherPrint && wordingRead === true && mayReadFacts === true ? 'none' : 'rule';
+}
+
+/**
+ * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (insurer wording only), 'own' (printed lines, not only
+ * the insurer's general ones), 'none' (no line found), 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
  */
 export function dependsReasonLine({ text = '', basis = 'wording', held = null } = {}) {
   const C = DEPENDS_REASON_COPY;
   const parts = [];
   if (!text.includes('What settles it:')) {
-    const why = basis === 'wording' ? C.wording : basis === 'none' ? C.none : null;
+    const why = basis === 'wording' ? C.wording : basis === 'own' ? C.own : basis === 'none' ? C.none : null;
     if (why && !text.includes('Why it depends:')) parts.push(why);
     parts.push(C.settle);
   }

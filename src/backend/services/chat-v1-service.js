@@ -61,7 +61,7 @@ import { insurerFactPlaces } from './fss-reference-facts.js';
 import { isValidContact, pickInsurerContact } from '../../features/chat-answer-guard/insurer-contact.js';
 import { containsContactValue, containsIdentifier, guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from '../../features/chat-answer-guard/banned-phrases.js';
-import { DEPENDS_CARD_VERDICTS, dependsHoldingId, dependsReasonLine, readDependsContact } from '../../features/chat-answer-guard/depends-contact.js';
+import { DEPENDS_CARD_VERDICTS, dependsHoldingId, dependsReasonBasis, dependsReasonLine, readDependsContact } from '../../features/chat-answer-guard/depends-contact.js';
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
@@ -783,12 +783,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const places = new Map();
     const droppedKeys = new Set();
     for (const { id: holdingId } of holdingRows) {
-      // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here.
-      if (!mayReadFacts) {
-        const holding = await holdingRepository.getHolding({ householdId, holdingId });
-        if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId, own: true });
-        continue;
-      }
+      // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here,
+      // and no document either, so nothing downstream (clause search, wording sources, a model prompt) can read the owner's policy text.
+      if (!mayReadFacts) continue;
       const rows = await holdingRepository.currentMemory({ householdId, holdingId });
       // Own-document readings still unverified are served too, with their status kept (never presented as confirmed).
       const insurerPlaces = insurerFactPlaces(rows);
@@ -2780,7 +2777,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (dependsReleased && (dependsReasonOn() || (dependsContactOn() && mayReadFacts && verdictAsk))) {
                 // A model answer, a member answer or a code rule already gives its own reason; only bare printed lines, or none, need the "why" sentence.
                 const ownReason = answerSource === 'model' || memoryAnswer !== null || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends);
-                const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : (guarded.card.sources ?? []).length > 0 ? 'wording' : 'none';
+                const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : dependsReasonBasis({ items: [...guardTurn.wording, ...guardTurn.facts], otherPrint: pedApplied || context.conflicts.length > 0, mayReadFacts,
+                  wordingRead: insurerSearched && !wordingPending && !wordingUnavailable && !wordingNotRead });
                 // A dropped clarify step released a newer text than guardTurn holds, so the reason line is added to the released one.
                 const releasedTurn = reasonBasis === null ? guardTurn : { ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null };
                 const withContact = await dependsContactCard({ householdId, turnInput: releasedTurn, contacts: memoryAnswer?.contacts ?? {}, card: guarded.card, holdingIds: context.holdingIds, question: storedMessage,

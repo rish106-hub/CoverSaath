@@ -108,7 +108,8 @@ export class ChatRepository {
   }
 
   /**
-   * The thread when the adult may use it (member of its household), else the same 404 as a missing thread. `withSources` adds `sources`, the
+   * The thread when the adult may read it (member of its household) or, with `write`, when that adult also created it; else the same 404 as a
+   * missing thread. `withSources` adds `sources`, the
    * household's sources as they are now, for appendExchange: ask for it before the turn reads anything.
    */
   async getThread({ threadId, adultId, write = false, withSources = false }) {
@@ -116,6 +117,8 @@ export class ChatRepository {
     const row = await this.database.one('SELECT * FROM chat_threads WHERE id = ?', [threadId]);
     if (!row) throw notFound();
     try { await requirePerson(this.households, row.household_id, adultId, { write }); } catch { throw notFound(); }
+    // A turn is written (and earlier turns are read back as history) only by the adult who created the thread, as in storedAssistantTurns.
+    if (write && row.created_by_adult_id !== adultId) throw notFound();
     if (!withSources) return this.#thread(row);
     // Without this list the answer could outlive its source, so an unreadable source table refuses the turn before anything is read, shown or stored.
     let sources;
