@@ -621,7 +621,8 @@ test('non-owner member chats without holding facts, conflicts or passages; the o
   await insert(s.handle.pool, 'household_roles', { id: 'role-a2', household_id: s.a.household, adult_user_id: 'adult-a2', role: 'member' });
   await insert(s.handle.pool, 'household_members', { id: 'member-a2', household_id: s.a.household, adult_user_id: 'adult-a2' });
   const conversation = await s.thread();
-  const asMember = await s.turn({ adultId: 'adult-a2', threadId: conversation.id, body: { message: 'what is the room rent limit?' } });
+  const memberThread = (await s.services.chatV1.createThread({ principal: { adultId: 'adult-a2' }, body: { household_id: s.a.household, holding_id: s.holding.id } })).thread;
+  const asMember = await s.turn({ adultId: 'adult-a2', threadId: memberThread.id, body: { message: 'what is the room rent limit?' } });
   const meta = asMember.find(([event]) => event === 'meta')[1];
   const memberAnswer = answerOf(asMember);
   assert.equal(meta.facts_available, 0);
