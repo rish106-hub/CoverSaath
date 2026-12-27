@@ -249,8 +249,8 @@ const CLAUSE_DOCUMENTS = { 'hold-a': 'doc-own-a', 'hold-b': 'doc-own-b' };
 
 test('R17: a non-owner turn gets no plan tag', async () => {
   const { sent } = await runTurn({ mayReadFacts: false, ownClauses: OWN_CLAUSES, clauseDocumentByHolding: CLAUSE_DOCUMENTS }, 'What is the room category?');
-  assert.equal(sent.length, 1, 'the turn reaches a model once');
-  for (const text of sent) assert.ok(!text.includes('[plan: '), 'no plan tag for a non-owner');
+  // A non-owner gets no document of the owner's, so there is no clause slot and no model prompt that could carry a tag.
+  assert.equal(sent.length, 0, 'no prompt is built from the owner\'s clauses for a non-owner');
 });
 
 test('R17 twin: the same setup for the owner does tag its clause slots', async () => {

@@ -783,12 +783,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const places = new Map();
     const droppedKeys = new Set();
     for (const { id: holdingId } of holdingRows) {
-      // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here.
-      if (!mayReadFacts) {
-        const holding = await holdingRepository.getHolding({ householdId, holdingId });
-        if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId, own: true });
-        continue;
-      }
+      // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here,
+      // and no document either, so nothing downstream (clause search, wording sources, a model prompt) can read the owner's policy text.
+      if (!mayReadFacts) continue;
       const rows = await holdingRepository.currentMemory({ householdId, holdingId });
       // Own-document readings still unverified are served too, with their status kept (never presented as confirmed).
       const insurerPlaces = insurerFactPlaces(rows);
