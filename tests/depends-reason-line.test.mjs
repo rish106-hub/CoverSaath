@@ -170,9 +170,9 @@ test('327-b a line from the person\'s own policy document is not the plan\'s gen
   }
 });
 
-test('327-c only what the person told us: no printed line is claimed', async () => {
+test('327-c only what the person told us: no printed line is claimed, and none is denied', async () => {
   const got = await reasonOf({ env: PED_ASK, pedFamily: true }, 'Is cancer covered for my mother?');
-  assert.deepEqual(got, { tiers: ['user_declaration'], line: `${NO_LINE} ${SETTLE}` });
+  assert.deepEqual(got, { tiers: ['user_declaration'], line: SETTLE });
 });
 
 test('327-d insurer wording alone keeps the general-text sentence', async () => {
@@ -180,15 +180,37 @@ test('327-d insurer wording alone keeps the general-text sentence', async () => 
   assert.deepEqual(got, { tiers: ['ida_wording'], line: `${GENERAL} ${SETTLE}` });
 });
 
-test('327-e the basis per tier: any own line wins, and without fact access or with an unknown tier no reason is claimed', () => {
-  const basis = (tiers, mayReadFacts = true) => dependsReasonBasis({ sources: tiers.map(tier => ({ tier })), mayReadFacts });
+test('327-e the basis per turn: general text only for insurer wording alone, no printed line only when nothing was used', () => {
+  const basis = (tiers, extra = {}) => dependsReasonBasis({ items: tiers.map(tier => ({ tier })), mayReadFacts: true, wordingRead: true, ...extra });
+  assert.equal(basis(['ida_wording']), 'wording');
   assert.equal(basis(['ida_wording', 'own_pdf', 'user_declaration']), 'own');
-  assert.equal(basis(['ida_wording', 'user_declaration']), 'wording');
-  assert.equal(basis(['user_declaration']), 'none');
+  assert.equal(basis(['ida_wording', 'user_declaration']), 'own');
+  assert.equal(basis(['ida_wording'], { pedBlock: true }), 'own');
   assert.equal(basis([]), 'none');
-  for (const tiers of [[], ['user_declaration']]) {
-    assert.equal(basis(tiers, false), 'rule');
-    assert.equal(dependsReasonLine({ basis: basis(tiers, false) }), SETTLE);
+  for (const [tiers, extra] of [[['user_declaration'], {}], [['unheard_of'], {}], [[], { pedBlock: true }], [[], { wordingRead: false }], [[], { mayReadFacts: false }]]) {
+    assert.equal(basis(tiers, extra), 'rule', JSON.stringify([tiers, extra]));
+    assert.equal(dependsReasonLine({ basis: basis(tiers, extra) }), SETTLE);
   }
-  assert.equal(basis(['unheard_of']), 'rule');
+});
+
+test('327-f two confirmed readings that disagree: they are printed, so no "no printed line"', async () => {
+  // Each printed reading plus the row confirmReading writes for it.
+  const confirmed = Object.fromEntries(Object.entries(SCHEDULES).map(([id, list]) => [id, [...list, ...list.map((fact, index) => ({
+    ...fact, tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'reading_confirm', resolvesFactIds: [`fact-${id}-${index}`],
+  }))]]));
+  const got = await reasonOf({ env: WHY_OFF, linked: false, ownClauses: [], holdingIds: ['h1', 'h2'], factsByHolding: confirmed }, 'Is maternity covered?');
+  assert.deepEqual(got, { tiers: ['user_declaration'], line: SETTLE });
+});
+
+test('327-g schedule facts pushed off the capped card by the illness block still count as printed', async () => {
+  const got = await reasonOf({ env: PED_ASK, pedFamily: true, linked: false, ownClauses: [], holdingIds: ['h1', 'h2'], factsByHolding: SCHEDULES },
+    'Is maternity covered for my wife with diabetes, cancer and asthma?');
+  assert.deepEqual(got, { tiers: ['user_declaration'], line: `${OWN_LINES} ${SETTLE}` });
+});
+
+test('327-h an illness block that restates a printed wait claims no missing line', async () => {
+  for (const ask of ['Is diabetes covered for my father?', 'Is diabetes covered for my mother?']) {
+    const got = await reasonOf({ env: PED_ASK, pedFamily: true }, ask);
+    assert.deepEqual(got, { tiers: ['user_declaration'], line: SETTLE }, ask);
+  }
 });

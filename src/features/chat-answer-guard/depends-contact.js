@@ -158,20 +158,21 @@ export const DEPENDS_REASON_COPY = Object.freeze({
 });
 
 /**
- * The reason line's `basis` from the card's sources. A `user_declaration` source is not a printed line. 'own' when any printed line is from the
- * person's own policy, 'wording' only when every one is insurer wording. With none printed: 'none' for a caller who may read policy facts, else
- * 'rule' (no reason claimed). An unknown tier is 'rule' too.
+ * The reason line's `basis`, from everything the turn was built on (`items`: its wording lines and policy facts), never the card's capped
+ * source list. `user_declaration` does not mean unprinted: a confirmed printed reading and the pre-existing disease block carry it. So
+ * 'wording' (general text) needs insurer wording only and no such block; any other printed line is 'own'; 'none' (no printed line found)
+ * needs nothing used at all, the insurer wording read and a caller who may read policy facts. Everything else is 'rule' (no reason claimed).
  */
-export function dependsReasonBasis({ sources = [], mayReadFacts = false } = {}) {
-  const printed = sources.filter(source => source.tier !== 'user_declaration');
-  if (printed.length === 0) return mayReadFacts === true ? 'none' : 'rule';
-  if (printed.some(source => source.tier === 'own_pdf')) return 'own';
-  return printed.every(source => source.tier === 'ida_wording') ? 'wording' : 'rule';
+export function dependsReasonBasis({ items = [], pedBlock = false, wordingRead = false, mayReadFacts = false } = {}) {
+  if (items.some(item => item.tier === 'own_pdf')) return 'own';
+  const general = items.filter(item => item.tier === 'ida_wording').length;
+  if (general > 0) return general === items.length && !pedBlock ? 'wording' : 'own';
+  return items.length === 0 && !pedBlock && wordingRead === true && mayReadFacts === true ? 'none' : 'rule';
 }
 
 /**
- * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (insurer wording only), 'own' (a line from the person's
- * policy), 'none' (no line found), 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
+ * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (insurer wording only), 'own' (printed lines, not only
+ * the insurer's general ones), 'none' (no line found), 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
  */
 export function dependsReasonLine({ text = '', basis = 'wording', held = null } = {}) {
   const C = DEPENDS_REASON_COPY;
