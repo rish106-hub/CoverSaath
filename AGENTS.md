@@ -1,35 +1,25 @@
 # AGENTS.md - CoverSaath
 
-CoverSaath is a consent-first health-insurance evidence backend: Node ES modules, one process, one PostgreSQL database, no frontend. It has been live for real users since 2026-11-29. Deterministic code decides consent, eligibility, money and release; a model only reads and drafts.
+Consent-first health-insurance evidence backend: Node ES modules, one process, one PostgreSQL database, no frontend. Live for real users. Deterministic code decides consent, eligibility, money and release; a model only reads and drafts.
 
-**Merging ships to production.** A timer on the API host deploys CI-green `main` automatically, except commits that change migrations or `ops/aws` (schedule: `ops/aws/auto-deploy.timer`). Treat a merge as a deploy.
+**Merging ships to production.** A timer on the API host deploys CI-green `main`, except commits that change migrations or `ops/aws`. Treat a merge as a deploy.
 
 ## Ask first
 
-Work freely on reading, editing and testing inside the task. Get the owner's go-ahead before you:
+Get the owner's go-ahead before you:
 
 - commit, push, merge or deploy;
 - apply a migration outside a local database, or change or delete stored data;
 - rewrite git history, or change repository settings or secrets;
-- spend money: paid provider calls, live tests (`test:sarvam-live`, `test:gnani-live`), purchases;
-- send anything to someone outside the project;
+- spend money, including live tests (`test:sarvam-live`, `test:gnani-live`);
+- send anything outside the project;
 - add a dependency, infrastructure or a frontend (`src/ui` fails `check:architecture`).
 
 A go-ahead covers only what it names.
 
-## Work tracking (Linear)
-
-Linear team `KNO` is the board for every coding agent (Claude Code, Copilot, Antigravity, any other). Start at the Linear document "START HERE: CoverSaath control room".
-
-1. Before work, find the `KNO-N` issue. If there is none, open one with the matching issue template (no Linear access: open a GitHub issue; it syncs).
-2. Branch `<type>/kno-<N>-<slug>`. The PR body says `Closes KNO-N` (finishes it) or `Part of KNO-N` (does some of it). A bare `#123` does not link to Linear.
-3. Set the issue to In Progress when you start and In Review when the PR opens. The owner is the assignee; name the agent that did the work in the PR.
-4. Labels, priority and issue wording follow the Linear documents "PMO / 02" and "PMO / 03". Do not create new labels.
-5. **This repository is public and issues sync with GitHub.** Never put private notes, security detail, user data or owner tasks in an issue or its comments.
-
 ## Invariants
 
-Code and docs cite these by number. Never renumber them, and never weaken one to make a test pass.
+Code cites these by number. Never renumber them, and never weaken one to make a test pass.
 
 1. Check household ownership on every protected read and write.
 2. Provider calls need the privacy gate and current exact consent, re-checked before commit.
@@ -45,33 +35,26 @@ Code and docs cite these by number. Never renumber them, and never weaken one to
 
 | Need | Path |
 | --- | --- |
-| Current state, flags, ops, gaps | `docs/STATE.md`: read the section you need |
-| Roadmap and acceptance criteria | `docs/PLAN.md`: read the task's milestone |
-| HTTP routes (all of `/api/v1`) | `src/server/routes/v1-backend-routes.js` |
+| Current state, flags, ops, gaps | `docs/STATE.md` (read the section you need) |
+| Roadmap and acceptance criteria | `docs/PLAN.md` |
+| HTTP routes (`/api/v1`) | `src/server/routes/v1-backend-routes.js` |
 | Auth, host and origin guard, rate limit | `src/shared/http/security.js`, `src/server/config.js` |
 | Services, repositories | `src/backend/services/`, `src/backend/repositories/` |
 | Migrations (append-only) | `src/backend/database/postgres/migrations/` |
 | Contracts, error codes | `src/contracts/` |
-| Chat answer path | `src/backend/services/chat-v1-service.js` (large: search it, don't open it whole) |
-| Rules, household reasoning | `src/features/insurance-rules/`, `src/features/household-reasoning/` |
-| Upload, scan, OCR | `src/features/input/` |
-| Evidence, retrieval, structuring | `src/features/policy-evidence/`, `src/features/policy-structuring/` |
-| Model calls, privacy gate, budget | `src/features/ai-analysis/` |
+| Chat answer path | `src/backend/services/chat-v1-service.js` (large: search it) |
+| Domain features | `src/features/` |
 | Provider adapters | `src/integrations/` (import only through its `index.js`) |
-| Production runbook (AWS) | `docs/reference/runbooks/aws-ec2.md` |
-| Local PostgreSQL, demo journey | `docs/reference/runbooks/local-postgres.md`, `demo-journey.md` beside it |
-| Privacy operations | `docs/privacy/` |
+| Production, local database | `docs/reference/runbooks/aws-ec2.md`, `local-postgres.md` |
 
-- Folders with their own `AGENTS.md` add rules: `src/backend/`, `src/backend/database/`, `src/features/ai-analysis/`, `src/features/input/`, `src/integrations/`. Read the closest one before editing there.
-- `docs/reference/` is frozen. Open a file there only when this table, a task or a comment cites it. Removed docs: `git show pre-cleanup-2026-12:<path>`.
-- When a doc disagrees with code or a test, trust the code and report the stale doc. When two requirements disagree, stop and ask.
+Read the closest folder `AGENTS.md` before editing: `src/backend/`, `src/backend/database/`, `src/features/ai-analysis/`, `src/features/input/`, `src/integrations/`. `docs/reference/` is frozen: open a file there only when it is cited. When a doc disagrees with code or a test, trust the code and report the stale doc. When two requirements disagree, stop and ask.
 
 ## Run and check
 
 ```sh
 npm ci
-cp .env.example .env.local     # set DATABASE_URL, KNOWVIA_BOOTSTRAP_TOKEN (32+ chars), DOCUMENT_ENCRYPTION_KEY_BASE64
-npm run db:init                # migrate
+cp .env.example .env.local     # DATABASE_URL, KNOWVIA_BOOTSTRAP_TOKEN (32+ chars), DOCUMENT_ENCRYPTION_KEY_BASE64
+npm run db:init
 npm run dev                    # http://127.0.0.1:8787
 ```
 
@@ -80,32 +63,31 @@ npm run dev                    # http://127.0.0.1:8787
 | While working | `node --test tests/<file>.test.mjs` |
 | Before calling code done | `npm run test:changed`, `npm run check:architecture`, `npm run eval:safety`, `git diff --check` |
 | Docs only | `git diff --check` |
-| High-risk change | Full suite in CI. High-risk paths get it automatically (`scripts/ci/select-tests.mjs`); otherwise `gh pr edit <number> --add-label full-suite`. |
+| Full suite | In CI, not locally. High-risk paths get it automatically; otherwise `gh pr edit <n> --add-label full-suite` and wait for all 8 `tests (n/8)` jobs. |
 
-- Database tests need PostgreSQL 17 in `TEST_DATABASE_URL`. Set `REQUIRE_POSTGRES=1`, or they skip silently and prove nothing.
-- After adding the `full-suite` label, wait for all 8 `tests (n/8)` jobs. An older green `verify` stays visible until then. Re-run only the newest run; an older one does not know the label.
-- `scripts/verify.sh` and `npm run check` run the full suite locally. Prefer the CI label.
+Database tests need PostgreSQL 17 in `TEST_DATABASE_URL`. Set `REQUIRE_POSTGRES=1`, or they skip silently.
 
 ## How to work
 
-- State the outcome, the files and the proving check before anything beyond a small fix. Find callers, contracts and tests first; re-plan before leaving that area.
-- Test what can go wrong here: failure, retry, duplicate, permission, revocation, rollback. Mocked tests do not prove a user journey.
 - Migration, consent, security, money and AI changes are high risk at any size and need an independent read-only review.
-- After two failed fixes for the same failure, stop and write down the goal, the attempts, the exact failure and the next step.
-- Search first, then read 60-100 lines around the match. Never read `node_modules/`, `package-lock.json`, generated files, `.env*` (except `.env.example`), `.local/` or anything gitignored. Search `tests/fixtures/`, `*.jsonl` and logs; don't open them whole.
-- Lowercase kebab-case file names. Categories go in directories, not filename suffixes.
-- Say what is wrong with a request, a plan or this file when the evidence shows it; then follow the owner's decision.
-- Report what changed, check results, what is unverified, security or data impact, and how to roll back. Make no scale claims: no capacity numbers exist.
+- Test what can go wrong: failure, retry, duplicate, permission, revocation, rollback.
+- Report what changed, check results, what is unverified, data impact and how to roll back. Make no capacity claims.
+
+## Work tracking
+
+Linear team `KNO`; start at the document "START HERE: CoverSaath control room".
+
+- Find or open the `KNO-N` issue before work. Branch `<type>/kno-<N>-<slug>`; the PR body says `Closes KNO-N` or `Part of KNO-N`. Set the issue to In Progress when you start and In Review when the PR opens.
+- **This repository is public and issues sync with GitHub.** Never put private notes, security detail, user data or owner tasks in an issue or comment.
 
 ## Gotchas
 
-- **Never symlink `node_modules` into a worktree.** Every PDF upload then answers 422 `PDF_INSPECTION_FAILED` and about 300 tests fail. Use `cp -cR <main checkout>/node_modules node_modules` or `npm ci`.
-- **Fly is retired.** `fly.toml` is still in the repo; never deploy to, migrate or set secrets on Fly. Production is AWS only: API host `ssh coversaath-syd`, FSS host `ssh coversaath-fss`.
-- **Names:** `knowvia` identifiers (env vars, DB values) stay until a compatibility plan exists.
-- **403s:** the API refuses any `Host` except loopback and `PUBLIC_HOSTS`, and any browser `Origin` except the dev one. There is no CORS; a UI calls it from its server.
-- **Auth:** bearer tokens come from `POST /api/v1/households` (bootstrap token) or `POST /api/v1/identity-sessions` (identity credential and an allow-listed issuer). There are no OTP or member-invite routes.
-- **Document text:** no route serves raw OCR text. The PDF view, `read-facts` and `passages` routes are owner-only, off by default, and re-check the reading grant on every call. `read-facts` never returns identity fields. `passages` fails closed: it drops clauses that hold schedule or identity content and masks numbers and e-mails. Keep those limits when you touch them.
-- **Flags** are off unless exactly `true`. Provider features cost money per call; tests use local stubs.
-- **Shared limits:** rate limit, model budget and evidence claim live in PostgreSQL and fail closed (503). Their `memory` backends are for tests only. The scan worker and the evidence in-flight cap are still per process.
-- **Flaky under load:** a privacy-scan timing test (200 ms) can fail in a full run. Rerun it alone before blaming your change.
-- `.gitignore` hides some private plans under `docs/` on purpose. Do not force-add them.
+- **Never symlink `node_modules` into a worktree** (PDF uploads fail and about 300 tests fail). Use `cp -cR` or `npm ci`.
+- **Production is AWS only.** `fly.toml` is retired: never deploy to or set secrets on Fly.
+- `knowvia` identifiers (env vars, DB values) stay until a compatibility plan exists.
+- **Document text:** no route serves raw OCR text. The PDF view, `read-facts` and `passages` routes are owner-only, off by default, and re-check the reading grant on every call. `read-facts` never returns identity fields. `passages` fails closed: it drops clauses that hold schedule or identity content and masks numbers and e-mails. Keep those limits.
+- **403s:** the API refuses any `Host` except loopback and `PUBLIC_HOSTS`, and any browser `Origin` except the dev one. There is no CORS.
+- **Auth:** bearer tokens come from `POST /api/v1/households` (bootstrap token) or `POST /api/v1/identity-sessions` (identity credential, allow-listed issuer). There are no OTP or member-invite routes.
+- **Shared limits** (rate limit, model budget, evidence claim) live in PostgreSQL and fail closed (503); their `memory` backends are for tests only.
+- Flags are off unless exactly `true`. Provider features cost money per call; tests use local stubs.
+- Never read `node_modules/`, lockfiles, generated files, `.env*` (except `.env.example`), `.local/` or anything gitignored. Do not force-add ignored docs.
