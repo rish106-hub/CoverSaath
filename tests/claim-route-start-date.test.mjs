@@ -44,6 +44,7 @@ function run({ covers, bill = 90000, cash = 0, priority = 'money', urgent }) {
     holdingIds: covers.map((c) => c.id), facts, places, conflicts: [], today: TODAY,
     memberRows: Object.fromEntries(covers.map((c) => [c.id, [memberRow(c)]])),
     declarations: DECLARED, members: [{ id: 'm-asha', relation: 'self', names: ['Asha'] }],
+    scopedSubLimits: covers.filter((c) => c.limit !== undefined).map((c) => ({ factKey: 'sub_limit', scopeKey: 'cardiac', holdingId: c.id, value: { amountMinor: c.limit * 100 }, quote: `Cardiac limit: Rs ${c.limit}`, page: 2, documentId: `doc-${c.id}`, status: 'extracted_unverified', sourceTier: 'own_pdf' })),
     resolved: { hits: [{ memberId: 'm-asha' }], ambiguous: false }, message: question(bill, urgent),
     answers: { household: { priority, cashComfortInr: cash, groupExitWithinMonths: null }, covers: Object.fromEntries(covers.map((c) => [c.id, coverAnswer(c)])) },
   });
@@ -169,6 +170,35 @@ test('F2: the line that sets a limit aside is under the condition', () => {
   assert.match(out.text[0], SCHEME_FIRST);
   assert.ok(out.card.lines.some((line) => line.id === 'route_aside'));
   conditioned(out);
+});
+
+// Review 2.
+const bare = (c) => ({ ...c, noRow: ['sum_insured', 'waiting_ped'] });
+const SECOND = { id: 'second', insurer: 'Niva Bupa', start: '2025-04-01', ped: 36 };
+const UNPAID_NO_AMOUNT = 'If that wait is not over, part of the bill is left unpaid.';
+
+test('F2: with no printed row for any amount, the answer still says part of the bill is unpaid', () => {
+  for (const covers of [[bare(GROUP), bare(GOVT)], [bare(GROUP), bare(GOVT), bare(SECOND)]]) {
+    const out = run({ covers, bill: 700000 });
+    assert.match(out.text[0], SCHEME_FIRST);
+    assert.equal(out.money, '');
+    assert.ok(out.text.includes(UNPAID_NO_AMOUNT), out.text.join('\n'));
+  }
+});
+
+test('F2: a line that does not rest on the scheme keeps its own words', () => {
+  const out = run({ covers: [GROUP, GOVT, SECOND], bill: 700000 });
+  assert.ok(out.text.some((line) => line.startsWith('I could not confirm that the waiting period on your personal policy')), out.text.join('\n'));
+  assert.ok(!out.text.some((line) => / i /.test(line)));
+  assert.match(out.money, /That claim leaves Rs 2,00,000 of the bill unpaid\./);
+});
+
+test('F2: a used treatment limit is under the condition', () => {
+  const out = run({ covers: [{ ...GROUP, limit: 50000 }, GOVT] });
+  assert.match(out.text[0], SCHEME_FIRST);
+  const used = out.card.lines.filter((line) => line.id.startsWith('cap_used'));
+  assert.ok(used.length > 0, out.text.join('\n'));
+  for (const line of used) assert.match(line.text, /^If that wait is not over, /);
 });
 
 // ---------- must not change ----------
