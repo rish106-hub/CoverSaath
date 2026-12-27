@@ -209,7 +209,7 @@ test('327-g schedule facts pushed off the capped card by the illness block still
 });
 
 test('327-h an illness block that restates a printed wait claims no missing line', async () => {
-  for (const ask of ['Is diabetes covered for my father?', 'Is diabetes covered for my mother?']) {
+  for (const ask of ['Is diabetes covered for my father?', 'Is diabetes covered for my mother?', 'Is foot ulcer admission covered for my father with diabetes?']) {
     const got = await reasonOf({ env: PED_ASK, pedFamily: true }, ask);
     assert.deepEqual(got, { tiers: ['user_declaration'], line: SETTLE }, ask);
   }
