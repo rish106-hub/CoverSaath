@@ -150,6 +150,7 @@ export function readDependsContact(found) {
 // FOR LEGAL REVIEW: every user-visible string of the reason line. {A} and {B} are contact labels, never contact values.
 export const DEPENDS_REASON_COPY = Object.freeze({
   wording: "Why it depends: the printed lines are the plan's general text and do not settle your case on their own.",
+  own: 'Why it depends: the printed lines do not settle your case on their own.',
   none: 'Why it depends: I found no printed line that settles this.',
   settle: 'What settles it: your insurer can confirm whether this applies to you.',
   one: 'The {A} is shown with this answer.',
@@ -157,14 +158,26 @@ export const DEPENDS_REASON_COPY = Object.freeze({
 });
 
 /**
- * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (printed lines only), 'none' (no line found),
- * 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
+ * The reason line's `basis` from the card's sources. A `user_declaration` source is not a printed line. 'own' when any printed line is from the
+ * person's own policy, 'wording' only when every one is insurer wording. With none printed: 'none' for a caller who may read policy facts, else
+ * 'rule' (no reason claimed). An unknown tier is 'rule' too.
+ */
+export function dependsReasonBasis({ sources = [], mayReadFacts = false } = {}) {
+  const printed = sources.filter(source => source.tier !== 'user_declaration');
+  if (printed.length === 0) return mayReadFacts === true ? 'none' : 'rule';
+  if (printed.some(source => source.tier === 'own_pdf')) return 'own';
+  return printed.every(source => source.tier === 'ida_wording') ? 'wording' : 'rule';
+}
+
+/**
+ * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (insurer wording only), 'own' (a line from the person's
+ * policy), 'none' (no line found), 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
  */
 export function dependsReasonLine({ text = '', basis = 'wording', held = null } = {}) {
   const C = DEPENDS_REASON_COPY;
   const parts = [];
   if (!text.includes('What settles it:')) {
-    const why = basis === 'wording' ? C.wording : basis === 'none' ? C.none : null;
+    const why = basis === 'wording' ? C.wording : basis === 'own' ? C.own : basis === 'none' ? C.none : null;
     if (why && !text.includes('Why it depends:')) parts.push(why);
     parts.push(C.settle);
   }

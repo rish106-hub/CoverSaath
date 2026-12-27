@@ -10,6 +10,7 @@ import { ANSWER_CARD_CONTRACT, EMAIL_DRAFT_LIMITS, SHOW_CONTACT_LABELS, validate
 import { GUARD_CHECK_IDS, containsContactValue, containsIdentifier, guardAnswerCard } from '../src/features/chat-answer-guard/index.js';
 import { DEPENDS_EMAIL_COPY, buildDependsEmailDraft, draftSubject } from '../src/features/chat-answer-guard/depends-contact.js';
 import { createHoldingContactLookup } from '../src/backend/services/insurer-contacts.js';
+import { DEPENDS_REASON_COPY, dependsReasonBasis, dependsReasonLine } from '../src/features/chat-answer-guard/depends-contact.js';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { VERDICT_CLOCK, VERDICT_FACTS } from './fixtures/chat-quality/verdict-facts-v1.mjs';
 
@@ -128,4 +129,66 @@ test('p2-6 a waiting-period answer for a named member: the reply is the card tex
     assert.match(answer.answer, /What settles it:/, ask);
     assert.doesNotMatch(answer.answer, /Why it depends:/, ask);
   }
+});
+
+// KNO-327: the "why" sentence follows the tier of the card's printed sources. A user_declaration source is not a printed line.
+const { wording: GENERAL, own: OWN_LINES, none: NO_LINE, settle: SETTLE } = DEPENDS_REASON_COPY;
+const WHY_OFF = { CHAT_VERDICT_ENABLED: 'true' };
+const OWN_CLAUSE = [{ clauseId: 'c-own-1', page: 3, kind: 'benefit', text: 'Domiciliary Treatment: Covered up to Rs 40,000, subject to prior approval by the Company' }];
+const reading = (factKey, value, quote) => ({ factKey, value, page: 2, quote });
+// Two policies whose schedules disagree, so the answer lists the person's own schedule readings and stays Depends.
+const SCHEDULES = Object.freeze({
+  h1: [reading('maternity_covered', { value: true }, 'Maternity Benefit: Yes'), reading('waiting_maternity', { days: 1095 }, 'Maternity waiting period: 36 months')],
+  h2: [reading('maternity_covered', { value: false }, 'Maternity: Not Covered')],
+});
+const PED_ASK = { CHAT_VERDICT_ENABLED: 'true', CHAT_PED_CONTEXT_ENABLED: 'true', CHAT_CONTACT_MEMBERS_ENABLED: 'true', CHAT_MEMBER_ANSWERS_ENABLED: 'true' };
+
+/** Flag off then on; only the answer text may differ, by the reason line. Returns the tiers and the added line. */
+async function reasonOf(options, ask) {
+  const run = async env => (await createOfflineChat({ mode: 'failure', taskAware: true, ...options, env }).ask(ask)).answer;
+  const base = await run(options.env);
+  const on = await run({ ...options.env, CHAT_DEPENDS_REASON_ENABLED: 'true' });
+  assert.equal(base.card.verdict, 'depends', ask);
+  assert.equal(on.card.verdict, base.card.verdict, ask);
+  assert.deepEqual(on.card.sources, base.card.sources, ask);
+  assert.deepEqual(on.card.actions, base.card.actions, ask);
+  assert.deepEqual(on.sources, base.sources, ask);
+  const line = on.answer.match(/\n\n((?:Why it depends:|What settles it:)[^\n]*)/)?.[1] ?? '';
+  assert.equal(on.answer.replace(`\n\n${line}`, () => ''), base.answer, ask);
+  return { tiers: [...new Set((base.card.sources ?? []).map(source => source.tier))], line };
+}
+
+test('327-a the person\'s own schedule facts are never called the plan\'s general text', async () => {
+  const got = await reasonOf({ env: WHY_OFF, linked: false, ownClauses: [], holdingIds: ['h1', 'h2'], factsByHolding: SCHEDULES }, 'Is maternity covered?');
+  assert.deepEqual(got, { tiers: ['own_pdf'], line: `${OWN_LINES} ${SETTLE}` });
+});
+
+test('327-b a line from the person\'s own policy document is not the plan\'s general text, with or without fact access', async () => {
+  for (const mayReadFacts of [true, false]) {
+    const got = await reasonOf({ env: WHY_OFF, linked: false, ownClauses: OWN_CLAUSE, ownFacts: [], mayReadFacts }, 'Is domiciliary treatment covered?');
+    assert.deepEqual(got, { tiers: ['own_pdf'], line: `${OWN_LINES} ${SETTLE}` }, String(mayReadFacts));
+  }
+});
+
+test('327-c only what the person told us: no printed line is claimed', async () => {
+  const got = await reasonOf({ env: PED_ASK, pedFamily: true }, 'Is cancer covered for my mother?');
+  assert.deepEqual(got, { tiers: ['user_declaration'], line: `${NO_LINE} ${SETTLE}` });
+});
+
+test('327-d insurer wording alone keeps the general-text sentence', async () => {
+  const got = await reasonOf({ env: WHY_OFF }, 'Is maternity covered?');
+  assert.deepEqual(got, { tiers: ['ida_wording'], line: `${GENERAL} ${SETTLE}` });
+});
+
+test('327-e the basis per tier: any own line wins, and without fact access or with an unknown tier no reason is claimed', () => {
+  const basis = (tiers, mayReadFacts = true) => dependsReasonBasis({ sources: tiers.map(tier => ({ tier })), mayReadFacts });
+  assert.equal(basis(['ida_wording', 'own_pdf', 'user_declaration']), 'own');
+  assert.equal(basis(['ida_wording', 'user_declaration']), 'wording');
+  assert.equal(basis(['user_declaration']), 'none');
+  assert.equal(basis([]), 'none');
+  for (const tiers of [[], ['user_declaration']]) {
+    assert.equal(basis(tiers, false), 'rule');
+    assert.equal(dependsReasonLine({ basis: basis(tiers, false) }), SETTLE);
+  }
+  assert.equal(basis(['unheard_of']), 'rule');
 });
