@@ -216,9 +216,12 @@ test('327-h an illness block that restates a printed wait claims no missing line
   }
 });
 
-test('327-i two readings that openly conflict: insurer wording is not the only print', async () => {
-  const conflicting = (value) => ({ ...reading('maternity_covered', null, `Maternity: ${value ? 'Yes' : 'No'}`), status: 'conflicting', alternatives: [{ value }] });
-  const got = await reasonOf({ env: WHY_OFF, ownFacts: [conflicting(true), conflicting(false)], conflicts: [{ id: 'conflict-1', factKey: 'maternity_covered', candidateFactIds: ['fact-0', 'fact-1'] }] },
-    'Is maternity covered?');
-  assert.deepEqual(got, { tiers: ['ida_wording'], line: `${OWN_LINES} ${SETTLE}` });
+test('327-i two readings that openly conflict: insurer wording is not the only print, with or without a tappable choice', async () => {
+  for (const [alternativesOf, choices] of [[value => [{ value }], 2], [() => [{ value: true }, { value: false }], 0]]) {
+    const conflicting = value => ({ ...reading('maternity_covered', null, `Maternity: ${value ? 'Yes' : 'No'}`), status: 'conflicting', alternatives: alternativesOf(value) });
+    const options = { env: WHY_OFF, ownFacts: [conflicting(true), conflicting(false)], conflicts: [{ id: 'conflict-1', factKey: 'maternity_covered', candidateFactIds: ['fact-0', 'fact-1'] }] };
+    assert.deepEqual(await reasonOf(options, 'Is maternity covered?'), { tiers: ['ida_wording'], line: `${OWN_LINES} ${SETTLE}` });
+    const { answer } = await createOfflineChat({ mode: 'failure', taskAware: true, ...options }).ask('Is maternity covered?');
+    assert.equal(answer.card.choices?.length ?? 0, choices);
+  }
 });
