@@ -90,11 +90,11 @@ test('F1: with no printed bonus row the bonus amount is not shown, the co-pay st
 });
 
 test('F1: two left-out policies, a bonus sum with one row missing is not shown', () => {
-  const second = { id: 'second', insurer: 'Niva Bupa', start: OLD, ped: 36, ncb: 1000, cb: 'lost', noRow: ['ncb_current'] };
+  const second = { id: 'second', insurer: 'Niva Bupa', start: OLD, ped: 36, ncb: 5000, cb: 'lost', copay: 1000, noRow: ['ncb_current'] };
   const out = run({ cash: 100000, covers: [RETAIL, second, NEW_GROUP] });
   assert.equal(out.loaded.kind, 'scenario');
   assert.match(out.money, /your co-pay share/);
-  assert.doesNotMatch(out.money, /bonus at stake: Rs 3,00,000/);
+  assert.doesNotMatch(out.money, /bonus/);
   for (const key of AMOUNT_KEYS) {
     const shown = out.card.ruleResult.traces.find((trace) => trace.key === key);
     if (key !== 'copayInr' && shown?.computedFrom.some((ref) => ref.startsWith('covers.second.cumulativeBonusInr'))) assert.fail(`${key} rests on a policy with no bonus row`);
