@@ -149,7 +149,9 @@ const SCHEME_FIRST_LINE = '{L} goes first if its waiting period is over for this
 // Every other line that rests on today's answer is under the same condition.
 const SCHEME_FIRST_CONDITION = 'If that wait is not over, ';
 const SCHEME_FIRST_WHY = 'Why, for you, if that wait is not over: ';
-const SCHEME_FIRST_UNPAID = ' This leaves {V} of the bill unpaid.';
+const SCHEME_FIRST_UNPAID = ' That claim leaves {V} of the bill unpaid.';
+// Where no amount has a printed row to stand beside.
+const SCHEME_FIRST_UNPAID_PLAIN = 'If that wait is not over, part of the bill is left unpaid.';
 // The amounts that are shown only beside the printed row of each policy they come from: [engine input, row kind].
 const ROWED_AMOUNTS = Object.freeze({ copayInr: ['copayPct', 'copay'], cbKeptInr: ['cumulativeBonusInr', 'bonus'], cbAtRiskInr: ['cumulativeBonusInr', 'bonus'] });
 // FOR LEGAL REVIEW: what the policy above could pay. {V} is the unpaid part of the bill, {P} the cover left on that policy.
@@ -187,7 +189,7 @@ function longDate(iso) {
   return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}` : null;
 }
 const upperFirst = (text) => (text ? text[0].toUpperCase() + text.slice(1) : text);
-const lowerFirst = (text) => (text ? text[0].toLowerCase() + text.slice(1) : text);
+const lowerFirst = (text) => (text && !/^I\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 const labelOf = (labels, coverId, fallback) => (labels instanceof Map ? labels.get(coverId) : labels?.[coverId]) ?? fallback;
 
 function routeLine(route, labels, { forced = false, short = false } = {}) {
@@ -257,11 +259,14 @@ function moneyLine(showValues, opener) {
 const leftOutLine = (item) => (item.unconfirmed ? (item.waitsOpen ? 'left_out_unconfirmed_wait' : 'left_out_unconfirmed') : item.undated ? 'left_out_undated' : 'left_out');
 const leftOutId = (index) => (index === 0 ? 'left_out' : `left_out_${index + 1}`);
 
+// A left-out cover whose line states the unpaid part; the others only say what could not be confirmed about them.
+const statesUnpaid = (item) => item.undated || (item.unconfirmed && !item.waitsOpen);
+
 // The unpaid part of the bill beside one cover that is not shown to pay. `sourced` false: the card has no printed row for an amount, so it names none.
 function shortfallLine(item, unpaidInr, labels, sourced) {
   const { holdingId, undated, unconfirmed, waitsOpen, could } = item;
   // Only a policy whose read waits are all over, from its own start or for a patient not confirmed on it, is said to pay a part, with that condition.
-  if (!undated && !(unconfirmed && !waitsOpen)) return { text: upperFirst(OPEN_WAIT_ROUTE_LINES[leftOutLine(item)].replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))), refs: [], values: [] };
+  if (!statesUnpaid(item)) return { text: upperFirst(OPEN_WAIT_ROUTE_LINES[leftOutLine(item)].replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))), refs: [], values: [] };
   const upTo = could.sumRef !== null && could.paysInr < unpaidInr;
   const part = !sourced ? 'unsourced' : could.paysInr === null ? 'unclear' : could.paysInr >= unpaidInr ? 'all' : upTo ? 'up_to' : 'part';
   const since = sourced && !unconfirmed ? could.since : null;
@@ -375,11 +380,13 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   const opener = unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER;
   const money = citedWording.length > 0 ? moneyLine(short ? { ...showValues, outOfPocketInr: null } : showValues, schemeFirst === null ? opener : onCondition(opener)) : null;
   // The scheme had the line that stated the unpaid part of the bill, so the money line states it where no other left-out line does.
-  if (money && schemeFirst !== null && short && !shortfalls.some(({ text }) => text.includes(rupees(showValues.outOfPocketInr)))) {
+  const unsaid = schemeFirst !== null && short && !namedLater.some(statesUnpaid);
+  if (money && unsaid) {
     money.text += SCHEME_FIRST_UNPAID.replace('{V}', rupees(showValues.outOfPocketInr));
     money.templateIds.push('money.unpaid');
   }
   if (money) lines.push({ id: 'money', ...money });
+  else if (unsaid) lines.push({ id: 'unpaid', text: SCHEME_FIRST_UNPAID_PLAIN, templateIds: ['scheme_first.unpaid'] });
   shortfalls.forEach(({ text }, index) => lines.push({ id: leftOutId(index), text, templateIds: ['left_out'] }));
   // The first cover's amount is the first "pays" value of the engine, the second cover's is the balance.
   const paidBy = (id) => (route.coverIds[0] === id ? Object.entries(showValues).find(([key]) => key.endsWith('PaysInr'))?.[1] : showValues.balanceInr);
@@ -420,10 +427,10 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
 
   if (schemeFirst !== null) {
     lines[0] = schemeFirstLine(lines[0], schemeFirst, labels);
-    const shortfallIds = new Set(shortfalls.map((_, index) => leftOutId(index)));
+    const shortfallIds = new Set(shortfalls.flatMap((_, index) => (statesUnpaid(namedLater[index]) ? [leftOutId(index)] : [])));
     for (const line of lines) {
       if (line.id === 'why') line.text = line.text.replace('Why, for you: ', SCHEME_FIRST_WHY);
-      else if (line.id === 'route_aside' || line.id === 'other_option' || shortfallIds.has(line.id)) line.text = onCondition(line.text);
+      else if (line.id === 'route_aside' || line.id === 'other_option' || line.id.startsWith('cap_used') || shortfallIds.has(line.id)) line.text = onCondition(line.text);
     }
   }
 
