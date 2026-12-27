@@ -143,11 +143,27 @@ const SAME = {
   'no government scheme, one policy left out': { covers: [GROUP, { ...RETAIL, ncb: undefined, copay: undefined }] },
   'a scheme that need not pay first': { covers: [GROUP, { ...GOVT, primary: false }] },
   'a scheme that is not cashless here': { covers: [GROUP, { ...GOVT, cashless: false }] },
+  'a scheme not cashless here that would still pay the most': { covers: [{ ...GROUP, ped: 36, start: '2025-04-01', since: null }, { ...GOVT, start: '2025-04-01', cashless: false }, { id: 'retail', insurer: 'Care Health', start: OLD, since: OLD, ped: 36, noRow: [] }], bill: 700000, cash: 1000000 },
   'a patient not confirmed on the scheme': { covers: [GROUP, { ...GOVT, state: 'read' }] },
   'bonus and co-pay with citable rows, nothing left out': { covers: [{ ...RETAIL, since: OLD }, GROUP], bill: 700000 },
   'several left-out policies, no co-pay or bonus': { covers: [GROUP, { id: 'retail', insurer: 'Care Health', start: OLD, ped: 36 }, { id: 'second', insurer: 'Niva Bupa', start: OLD, ped: 36 }] },
 };
 const BEFORE = {
+  "a scheme not cashless here that would still pay the most": [
+    "Claim on your personal policy first.",
+    "Money, before the items I have not read: the personal policy pays Rs 5,00,000; paying yourself costs Rs 7,00,000.",
+    "I could not confirm that the waiting period on your group cover is over for this treatment, so check with the insurer before you count on it.",
+    "I could not confirm that the waiting period on the govt scheme is over for this treatment, so check with the insurer before you count on it.",
+    "I have not read the co-pay for your personal policy, so you may pay more.",
+    "I have not read the room rent limit for your personal policy, so you may pay more.",
+    "I have not read any limit for this treatment on your personal policy, so you may pay more.",
+    "I have not read the deductible for your personal policy, so you may pay more.",
+    "I have not read the no-claim bonus for your personal policy, so a claim may cost you a bonus I have not counted.",
+    "Why, for you: Your personal policy is cashless at this hospital. Your personal policy has less sum insured left than the bill.",
+    "Other option: pay this bill yourself and keep your covers unclaimed.",
+    "I have not checked exclusions for this treatment.",
+    "The final claim decision is your insurer's.",
+  ],
   "scheme wait proven over": [
     "Claim this on the govt scheme.",
     "I have not read the co-pay for your group cover and the govt scheme, so you may pay more.",

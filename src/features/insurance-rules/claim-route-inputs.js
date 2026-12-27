@@ -726,7 +726,7 @@ export function buildClaimRouteScenario({
     // A government scheme that pays first, with its wait neither shown over nor running for want of the patient's joining date: no other policy is
     // then named as the first payer without that condition.
     const scheme = openIds.find((id) => (stateIs(id, 'undated') || (stateIs(id, 'open') && !states.get(id).dated))
-      && covers.find((cover) => cover.id === id).primary && routeWith([id]).route.coverIds[0] === id) ?? null;
+      && covers.some((cover) => cover.id === id && cover.primary && cover.cashlessHere) && routeWith([id]).route.coverIds[0] === id) ?? null;
     if (none.route.coverIds.length === 0 && !cash) {
       const unconfirmedOn = openIds.filter((id) => stateIs(id, 'unconfirmed'));
       const waiting = openIds.filter((id) => !stateIs(id, 'unconfirmed'));
