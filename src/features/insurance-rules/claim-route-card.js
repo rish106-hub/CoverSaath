@@ -146,7 +146,10 @@ export const OPEN_WAIT_ROUTE_LINES = Object.freeze({
 });
 // FOR LEGAL REVIEW: a government scheme pays first and its wait cannot be shown to be over or running. {R} is the line the card would open with.
 const SCHEME_FIRST_LINE = '{L} goes first if its waiting period is over for this treatment. When did the patient join it? If that wait is not over: {R}';
-const SCHEME_FIRST_MONEY = 'If that wait is not over, ';
+// Every other line that rests on today's answer is under the same condition.
+const SCHEME_FIRST_CONDITION = 'If that wait is not over, ';
+const SCHEME_FIRST_WHY = 'Why, for you, if that wait is not over: ';
+const SCHEME_FIRST_UNPAID = ' This leaves {V} of the bill unpaid.';
 // The amounts that are shown only beside the printed row of each policy they come from: [engine input, row kind].
 const ROWED_AMOUNTS = Object.freeze({ copayInr: ['copayPct', 'copay'], cbKeptInr: ['cumulativeBonusInr', 'bonus'], cbAtRiskInr: ['cumulativeBonusInr', 'bonus'] });
 // FOR LEGAL REVIEW: what the policy above could pay. {V} is the unpaid part of the bill, {P} the cover left on that policy.
@@ -304,6 +307,8 @@ function amountSources(routed, amountRows) {
   }));
 }
 
+const onCondition = (text) => `${SCHEME_FIRST_CONDITION}${lowerFirst(text)}`;
+
 function schemeFirstLine(line, schemeId, labels) {
   const text = upperFirst(SCHEME_FIRST_LINE.replace('{L}', labelOf(labels, schemeId, UNKNOWN_COVER_LABEL)).replace('{R}', () => lowerFirst(line.text)));
   return { ...line, text, templateIds: [...line.templateIds, 'scheme_first'] };
@@ -328,7 +333,8 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   const otherValues = routed.showValues;
   // Part of the bill is left and a left-out cover may pay it, so no amount is called the family's own share.
   const short = leftOut.length > 0 && routed.route.coverIds.length > 0 && otherValues.outOfPocketInr > 0;
-  const dropEnd = waitEndsOn !== undefined && entries.some((item) => item.waitEndUnsure);
+  // Beside the scheme's condition a wait end date of another policy would read as the scheme's.
+  const dropEnd = waitEndsOn !== undefined && (schemeFirst !== null || entries.some((item) => item.waitEndUnsure));
   const dropCopay = copayInr !== undefined && short;
   const unrowed = [...amounts].filter(([, rows]) => rows === null).map(([key]) => key);
   const dropped = new Set([...(dropEnd ? ['waitEndsOn'] : []), ...(dropCopay ? ['copayInr'] : []), ...unrowed]);
@@ -367,7 +373,12 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()), templateIds: ['hospital'] });
   // With no cited wording the card has no source for the numbers, so it shows none.
   const opener = unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER;
-  const money = citedWording.length > 0 ? moneyLine(short ? { ...showValues, outOfPocketInr: null } : showValues, schemeFirst === null ? opener : `${SCHEME_FIRST_MONEY}${lowerFirst(opener)}`) : null;
+  const money = citedWording.length > 0 ? moneyLine(short ? { ...showValues, outOfPocketInr: null } : showValues, schemeFirst === null ? opener : onCondition(opener)) : null;
+  // The scheme had the line that stated the unpaid part of the bill, so the money line states it where no other left-out line does.
+  if (money && schemeFirst !== null && short && !shortfalls.some(({ text }) => text.includes(rupees(showValues.outOfPocketInr)))) {
+    money.text += SCHEME_FIRST_UNPAID.replace('{V}', rupees(showValues.outOfPocketInr));
+    money.templateIds.push('money.unpaid');
+  }
   if (money) lines.push({ id: 'money', ...money });
   shortfalls.forEach(({ text }, index) => lines.push({ id: leftOutId(index), text, templateIds: ['left_out'] }));
   // The first cover's amount is the first "pays" value of the engine, the second cover's is the balance.
@@ -407,7 +418,14 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
   lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
-  if (schemeFirst !== null) lines[0] = schemeFirstLine(lines[0], schemeFirst, labels);
+  if (schemeFirst !== null) {
+    lines[0] = schemeFirstLine(lines[0], schemeFirst, labels);
+    const shortfallIds = new Set(shortfalls.map((_, index) => leftOutId(index)));
+    for (const line of lines) {
+      if (line.id === 'why') line.text = line.text.replace('Why, for you: ', SCHEME_FIRST_WHY);
+      else if (line.id === 'route_aside' || line.id === 'other_option' || shortfallIds.has(line.id)) line.text = onCondition(line.text);
+    }
+  }
 
   return { lines, ruleResult: ruleResultOf(result, shownCaps, routed, shortfalls.flatMap(({ values }) => values)), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
 }
