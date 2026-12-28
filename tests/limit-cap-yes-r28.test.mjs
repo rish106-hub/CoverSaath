@@ -208,3 +208,29 @@ test('V5 a page with a single option label is not a variant page', async () => {
   assert.ok(row, JSON.stringify(out));
   assert.equal(row.variantPage, undefined);
 });
+
+// KNO-350: the model's bare yes/no word is never shown, and the code verdict or reason of the turn stays as on origin/main.
+const BARE_CAP_ROWS = [
+  ["room cap", ROOM_Q, Y1, /Room Rent/i, "Yes. The insurer's wording caps room rent at 2% of the sum insured (page 4).\n\n\"Room Rent, Boarding, Nursing Expenses as provided by the Hospital / Nursing Home up to 2% of the sum insured subject to maximum of Rs.5000/-per day.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents."],
+  ["co-payment", COPAY_Q, Y3, /Co-payment/i, "Yes. The insurer's wording applies a co-payment of 20% on each and every claim (page 4).\n\n\"A co-payment of 20% on each and every claim applies.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents."],
+];
+for (const [name, q, line, pick, expected] of BARE_CAP_ROWS) {
+  test(`KNO-350 must not change: a bare word on an unconditional ${name} keeps the code Yes and its quote`, async () => {
+    for (const answer of ['Yes', 'Haan']) {
+      const out = await ask({ q, line, answer, pick });
+      assert.equal(out.answer, expected, answer);
+      assert.equal(out.card.verdict, 'covered', answer);
+    }
+  });
+}
+const BARE_REASON_ROWS = [
+  ["age-scoped co-payment", COPAY_Q, N4, /Co-payment/i, "Yes", "depends", "Depends - check with your insurer. It depends on each member's age: the wording applies this co-payment only to insured persons aged 61 or above at entry.\n\nSee the cited line (policy wording, page 4).\n\nSource: the insurer's general wording for your plan, not your uploaded documents."],
+  ["plan-scoped room line", ROOM_Q, N2, /Room rent/i, "Haan", "depends", "Depends - check with your insurer. It depends on which plan you hold: the wording gives a different rule for some plans.\n\nSee the cited line (policy wording, page 4).\n\nSource: the insurer's general wording for your plan, not your uploaded documents."],
+];
+for (const [name, q, line, pick, answer, verdict, expected] of BARE_REASON_ROWS) {
+  test(`KNO-350: a bare "${answer}" on the ${name} keeps the code reason, then points at the line`, async () => {
+    const out = await ask({ q, line, answer, pick });
+    assert.equal(out.answer, expected);
+    assert.equal(out.card.verdict, verdict);
+  });
+}

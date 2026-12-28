@@ -19,7 +19,7 @@ import { askTermsOf, clearsRelevanceFloor, contentTerms, expandQuery, residualTe
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { BUNDLE_UNKNOWN_REASON, BUNDLE_UNKNOWN_REASON_VERDICT, sameCodeTopic } from '../../features/insurance-rules/bundle-fallback.js';
 import { CLAIM_DECISION_ANSWER, CLAIM_PROCESS_KEYS, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, NOMINATION_TITLE, NOMINEE_ANSWER, nomineeWordingAnswer, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
-import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
+import { PAGE_REF_RE, pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_REVIEWED_LABEL, INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
@@ -650,14 +650,22 @@ function restoreMemberWords(text, replaced) {
 
 // A model answer never leads with a verdict. A leading yes or no word is removed and the next letter capitalised; the card builder then adds the
 // code-owned lead (always Depends for a model answer). WHY punctuation is required: "No co-payment applies" starts with the word "No" but is not a verdict, so only
-// "No," / "No." / "Nahi:" style openers are removed. A text that is only a yes/no word is not used at all (VERDICT_WORD_ONLY): the row's deterministic text stands.
+// "No," / "No." / "Nahi:" style openers are removed. On yes/no and limit questions, a text that is only yes/no words is not shown (isBareYesNo).
 // WHY: a hyphen only counts when no word follows it ("No-claim bonus" stays), and a number after the punctuation ("No. 3 of the schedule") is part of the sentence.
+// The page note is added before the bare-word check, so that check ignores it. A bare word whose text has a page note (whoever wrote it) and cites an
+// insurer line becomes a pointer to the line: the turn stays a model answer, so the code verdicts still run.
 const LEADING_YES_NO = /^(?:yes|no|haan|nahi|nahin)\s*(?:[,.:;\u2014\u2013]|-(?!\w))+(?!\s*\d)\s*/i;
-const VERDICT_WORD_ONLY = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]*$/i;
+// FOR LEGAL REVIEW: draft wording, not final.
+const CITED_LINE_POINTER = 'See the cited line';
 export function stripLeadingYesNo(text) {
   const original = String(text ?? '');
   const stripped = original.replace(LEADING_YES_NO, '');
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+// Yes/no words and nothing else, whatever punctuation or emphasis sits around them ("(Yes)?", "Haan! Haan!", "Yes/No").
+function isBareYesNo(text) {
+  const words = String(text ?? '').replace(PAGE_REF_RE, '').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  return /^(?:yes|no|haan|nahi|nahin)(?: (?:yes|no|haan|nahi|nahin))*$/i.test(words);
 }
 
 export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, reviewedTerms = null, fssLinks = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
@@ -2358,13 +2366,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // the household's own; with an own passage in the call it must cite something.
               const citesInsurer = model && !model.failed && insurerPassages.some(item => model.usedChunks.includes(item.id));
               const citesOwn = model && !model.failed && (model.usedFacts.length > 0 || ownPassages.some(item => model.usedChunks.includes(item.id)));
-              // A model text that is only a yes/no word has no body to show after the code lead: it counts as resting on nothing, so the deterministic text stands.
-              const modelVerdictWordOnly = (verdictAsk || limitYesNoAsk) && model && !model.failed && VERDICT_WORD_ONLY.test(String(model.text ?? '').trim());
+              // On yes/no and limit questions a text that is only yes/no words is not shown. When it has a page note, whoever wrote it, and an insurer line is
+              // cited, it becomes the pointer and the turn stays a model answer, so the code verdicts still run. Otherwise the deterministic text stands.
+              const bareWord = (verdictAsk || limitYesNoAsk) && model && !model.failed && isBareYesNo(model.text);
+              const pageNote = bareWord ? String(model.text).match(PAGE_REF_RE)?.[0].trim() ?? null : null;
+              const barePointer = bareWord && citesInsurer && pageNote !== null;
+              const modelVerdictWordOnly = bareWord && !barePointer;
               const modelRestsOnNothing = modelVerdictWordOnly || model && !model.failed && insurerPassages.length > 0 && restsOnNothing({ citesInsurer, citesOwn, text: model.text });
               if (model && !model.failed && !modelRestsOnNothing) {
                 text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
                 // The model never leads with a verdict: a leading yes or no word is removed, and the code lead (always Depends for a model answer) is added by the card builder. Limit questions are stripped too (R28-1).
-                if (verdictAsk || limitYesNoAsk) text = stripLeadingYesNo(text);
+                // The pointer names a page only when a cited insurer line prints it: the model can write a note of its own.
+                if (barePointer) text = insurerPassages.some(item => model.usedChunks.includes(item.id) && item.line.page === Number(pageNote.match(/\d+/)[0])) ? `${CITED_LINE_POINTER} ${pageNote}.` : `${CITED_LINE_POINTER}.`;
+                else if (verdictAsk || limitYesNoAsk) text = stripLeadingYesNo(text);
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
@@ -2750,7 +2764,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // The saved facts_used must match the facts the card shows (#743); a guard drop below resets it with the card.
               if (pedLead) usedFacts = pedLeadFactRows;
               const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead);
-              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
+              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? (isBareYesNo(model.headline) ? null : stripLeadingYesNo(model.headline)) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
                 .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length })), conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
               const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: narrowed && answerSource === 'model' ? context.holdingIds : null };

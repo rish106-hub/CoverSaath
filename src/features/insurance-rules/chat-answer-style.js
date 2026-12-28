@@ -2,7 +2,7 @@
 // 280 characters at most. Code owns numbers, so styling only removes text and never adds a figure other than the page number.
 import { contentTerms } from './clause-answer.js';
 
-const PAGE_REF_RE = /\s*\(policy wording, page \d+\)/gi;
+export const PAGE_REF_RE = /\s*\(policy wording, page \d+\)/gi;
 const LONG_QUOTE_RE = /"[^"]{61,}"/g;
 const QUOTE_PREFIX_MAX = 60;
 const LEAD_IN_RE = /\b(?:it says|the policy says|the insurer's wording says|your policy says|according to|per the wording)\b/gi;

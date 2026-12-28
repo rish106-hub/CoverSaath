@@ -7,7 +7,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripLeadingYesNo } from '../src/backend/services/chat-v1-service.js';
-import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harness.mjs';
+import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
+import { createInsurerWording } from '../src/backend/services/insurer-wording-service.js';
+import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
+import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
+import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
+import { createModelRouter } from '../src/integrations/index.js';
+import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
+import { createOfflineChat, stubAgent, MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
 import { VERDICT_CLOCK, VERDICT_FACTS, withVerdictFacts } from './fixtures/chat-quality/verdict-facts-v1.mjs';
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
@@ -270,4 +277,224 @@ test('round 2 (14c): stripLeadingYesNo leaves "No. 3 of the schedule" and "No-cl
   assert.equal(stripLeadingYesNo('No, it is not listed.'), 'It is not listed.');
   assert.equal(stripLeadingYesNo('Yes. It is listed.'), 'It is listed.');
   assert.equal(stripLeadingYesNo('Nahi - it is not listed.'), 'It is not listed.');
+});
+
+// KNO-350: the page note is added to the model text before the bare-word check, so a bare "Yes" looked like a sentence and was shown beside the code lead.
+
+// A service over a synthetic insurer pack whose model cites the insurer line. `paged: false` keeps the same line and only removes its page at the
+// wording port, so no page note is added.
+const INSURER_PAGES = [
+  { pageNumber: 1, text: 'Section A. Definitions.\nHospital means an institution with at least ten inpatient beds.\nSection B. General conditions apply to every claim.' },
+  { pageNumber: 4, text: 'Road ambulance charges are covered up to Rs 2,000 per hospitalisation.\nDialysis is covered up to 9 sittings in a policy year.' },
+  { pageNumber: 5, text: 'Room rent up to 1% of sum insured per day for Gold Plan.' },
+  { pageNumber: 9, text: 'Dialysis at home is covered up to Rs 30,000 per policy year.' },
+];
+const COVERAGE_ASK = { question: 'Is ambulance covered?', cite: /ambulance charges/i };
+const LIMIT_ASK = { question: 'Is there a limit on room rent?', cite: /Room rent/i };
+
+async function askCitingInsurer({ question, cite }, modelText, { paged = true, given = [] } = {}) {
+  const env = { ...MODEL_ENV, CHAT_VERDICT_ENABLED: 'true', CHAT_LIMIT_DEPENDS_ENABLED: 'true' };
+  const version = 'ver_kno350';
+  const pack = {
+    packVersion: 'f'.repeat(64), product: { productId: 'prod_kno350' }, version: { versionId: version },
+    documents: [{ documentId: `doc_${version}`, sha256: 'd'.repeat(64), pages: INSURER_PAGES.map(page => ({ pageNumber: page.pageNumber, pageSha256: 'a'.repeat(64) })) }],
+    chunks: INSURER_PAGES.map((page, i) => ({ id: `doc_${version}:p${page.pageNumber}:c${i}`, documentId: `doc_${version}`, pageNumber: page.pageNumber, text: page.text })),
+  };
+  const row = { body: pack, signature: signatureFor(pack) };
+  const holdingRepository = {
+    async getHolding() { return { id: 'hold-kno350', documentId: 'doc-own-kno350' }; },
+    async confirmedNames() { return new Map(); },
+    async currentMemory() { return []; },
+    async ownFactSources() { return new Map(); },
+    async listConflicts() { return []; },
+    async linkedDocuments() { return []; },
+    async readableDocuments({ documentIds }) { return new Set(documentIds); },
+  };
+  const real = createInsurerWording({
+    fssHandoffs: { async linkFor() { return { householdId: 'hh-kno350', versionId: version }; } },
+    referenceCache: { async get(key) { return key === packCacheKey('pages', version) ? row : null; } },
+    holdingRepository,
+  });
+  const insurerWording = paged ? real : { ...real, async linesFor(args) { return (await real.linesFor(args)).map(item => ({ ...item, page: null })); } };
+  const createAgent = () => ({
+    async generate({ prompt }) {
+      given.push(...(parseRenderedReference(prompt).payload.facts ?? []).map(fact => String(fact.value)));
+      const hit = (parseRenderedReference(prompt).payload.facts ?? []).find(fact => cite.test(String(fact.value)));
+      assert.ok(hit, `the model was not given the insurer line for: ${question}`);
+      return { output: { status: 'extracted_unverified', headline: 'Answer from the wording.', member: null, evidence: [], answer: modelText, factsUsed: [hit.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    },
+  });
+  const service = createChatV1Service({
+    chatRepository: {
+      async getThread() { return { id: 'thread-kno350', householdId: 'hh-kno350', holdingId: 'hold-kno350' }; },
+      async mayReadHoldingFacts() { return true; },
+      async recentTurns() { return []; },
+      async appendExchange() { return { assistantTurnId: 'turn-kno350' }; },
+    },
+    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
+    database: {
+      async many(sql) { return /FROM policy_clauses/.test(sql) || /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: 'doc-own-kno350' }] : [{ id: 'hold-kno350' }]; },
+      async one() { return { case_id: 'case-kno350' }; },
+    },
+    memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
+    providerConsent: { async resolve() { return 'grant-kno350'; }, async require() {} },
+    gateway: createChatModelGateway({
+      env, router: createModelRouter({ env }), providerCalls: null, budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
+      loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent,
+    }),
+    insurerWording, loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }), env,
+  });
+  const events = [];
+  const run = await service.startTurn({ principal: { adultId: 'adult-kno350' }, threadId: 'thread-kno350', body: { message: question } });
+  await run.run((event, data) => events.push([event, data]));
+  assert.equal(events.find(([event]) => event === 'error'), undefined);
+  return events.find(([event]) => event === 'answer')[1];
+}
+
+const INSURER_SOURCE = "\n\nSource: the insurer's general wording for your plan, not your uploaded documents.";
+const LEAD = 'Depends - check with your insurer. ';
+const POINTER_REPLY = `${LEAD}See the cited line (policy wording, page 4).${INSURER_SOURCE}`;
+
+for (const word of ['Yes', 'No', 'Haan', 'Nahi', 'Yes!', '**Yes**']) {
+  test(`KNO-350: a bare "${word}" citing a paged insurer line is replaced by a pointer to the line`, async () => {
+    const reply = await askCitingInsurer(COVERAGE_ASK, word);
+    assert.equal(reply.answer, POINTER_REPLY);
+    assert.equal(reply.answer_source, 'model');
+    assert.equal(reply.card.verdict, 'depends');
+  });
+}
+
+// Everything below is origin/main's reply.
+test('KNO-350 must not change: a bare "Yes" on an insurer line with no page gives the code-owned quote', async () => {
+  const reply = await askCitingInsurer(COVERAGE_ASK, 'Yes', { paged: false });
+  assert.equal(reply.answer_source, 'deterministic');
+  assert.equal(reply.answer, `${LEAD}From the insurer's wording for your plan:\n"Road ambulance charges are covered up to Rs 2,000 per hospitalisation."${INSURER_SOURCE}`);
+});
+
+test('KNO-350 must not change: a model sentence that only starts with a yes/no word keeps its reply and page note', async () => {
+  for (const [text, body] of [['Yes, it is covered.', 'It is covered'], ['No co-payment applies.', 'No co-payment applies']]) {
+    const reply = await askCitingInsurer(COVERAGE_ASK, text);
+    assert.equal(reply.answer_source, 'model', text);
+    assert.equal(reply.answer, `${LEAD}${body} (policy wording, page 4).${INSURER_SOURCE}`, text);
+  }
+});
+
+// The model answers with a bare "Yes" and cites the facts `cite` picks.
+const bareYesCiting = cite => () => ({ async generate({ prompt }) {
+  if (/canonical_question/.test(prompt)) return { output: { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 50, outputTokens: 10 } };
+  const facts = cite(parseRenderedReference(prompt).payload.facts ?? []);
+  return { output: { status: 'extracted_unverified', headline: 'Answer from the wording.', member: null, evidence: [], answer: 'Yes', factsUsed: facts.map(fact => fact.fact_id) }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+} });
+const fromInsurer = fact => /^Insurer wording/.test(fact.label);
+const askCorpusCiting = async (question, cite) => (await createOfflineChat({ mode: 'ok', env: FLAG_ON, householdMemory: true, agent: bareYesCiting(cite) }).ask(question)).answer;
+
+test('KNO-350: an answer citing your own document and the insurer keeps the combined source line', async () => {
+  const reply = await askCorpusCiting('Does the policy pay for a single room stay, and is there a daily cap?', facts => [facts.find(fact => !fromInsurer(fact)), facts.find(fromInsurer)]);
+  assert.equal(reply.answer, "See the cited line (policy wording, page 2).\n\nSource: your uploaded documents and the insurer's general wording for your plan.");
+});
+
+test('KNO-350 must not change: a bare "Yes" on a case question the line does not answer stays not found', async () => {
+  const reply = await askCorpusCiting('I stayed 3 days in a deluxe room at Rs 7,500 per day. Will the insurer pay the whole room charge?', facts => [facts.find(fromInsurer)]);
+  assert.equal(reply.status, 'unknown');
+  assert.deepEqual(reply.sources, []);
+});
+
+test('KNO-350: with two policies and one cited, the reply points at the line and says nothing about the other policy', async () => {
+  const held = { 'hold-a': { productName: 'Zentiva Care Shield', insurerName: 'HDFC ERGO', limit: '2,000' }, 'hold-b': { productName: 'Morvane Health Plus', insurerName: 'Star Health', limit: '5,000' } };
+  const ids = Object.keys(held);
+  const each = value => Object.fromEntries(ids.map(id => [id, value(id)]));
+  const packOf = id => ({
+    packVersion: 'e'.repeat(64), product: { productId: `prod_${id}`, productName: held[id].productName, insurerName: held[id].insurerName }, version: { versionId: `ver_${id}`, termState: 'matched' },
+    documents: [{ documentId: `doc_${id}`, sha256: 'd'.repeat(64), pages: [{ pageNumber: 1, pageSha256: 'a'.repeat(64) }] }],
+    chunks: [{ id: `doc_${id}:p1:c0`, documentId: `doc_${id}`, pageNumber: 1, text: `Road ambulance charges are covered up to Rs ${held[id].limit} per hospitalisation.` }],
+  });
+  const chat = createOfflineChat({
+    mode: 'ok', agent: bareYesCiting(facts => [facts.find(fact => /Rs 2,000/.test(String(fact.value)))]), holdingIds: ids, linkedPacks: each(packOf), factsByHolding: each(() => []),
+    confirmedNames: each(id => held[id]), clauseDocumentByHolding: each(id => `doc_${id}`), ownFacts: [], ownClauses: [], env: { CHAT_VERDICT_ENABLED: 'true', CHAT_MULTI_POLICY_ENABLED: 'true' },
+  });
+  const { answer } = await chat.ask('Is ambulance covered?');
+  assert.equal(answer.answer, `${LEAD}See the cited line (policy wording, page 1).${INSURER_SOURCE}`);
+  assert.doesNotMatch(answer.answer, /I have not read a line on this/);
+});
+
+for (const word of ['"No"', '__Yes__', '\u201CNo\u201D', '(Yes)', 'Yes?', 'Yes. Yes.', 'Yes, no.']) {
+  test(`KNO-350: the word form ${JSON.stringify(word)} citing a paged insurer line gives the pointer`, async () => {
+    const reply = await askCitingInsurer(COVERAGE_ASK, word);
+    assert.equal(reply.answer, POINTER_REPLY);
+  });
+}
+
+test('KNO-350: "Yes!" with no page note gives the same reply as a plain "Yes"', async () => {
+  const [marked, plain] = [await askCitingInsurer(COVERAGE_ASK, 'Yes!', { paged: false }), await askCitingInsurer(COVERAGE_ASK, 'Yes', { paged: false })];
+  assert.equal(marked.answer_source, 'deterministic');
+  assert.equal(marked.answer, plain.answer);
+});
+
+test('KNO-350: a page note that no cited insurer line prints is not repeated, even when an uncited line is on that page', async () => {
+  const given = [];
+  const reply = await askCitingInsurer({ question: 'Is dialysis covered?', cite: /9 sittings/ }, 'Yes (policy wording, page 9):', { given });
+  assert.ok(given.some(value => /30,000/.test(value)), 'the page 9 line was not sent to the model');
+  assert.equal(reply.answer, `${LEAD}See the cited line.${INSURER_SOURCE}`);
+  assert.equal(reply.card.verdict, 'depends');
+});
+
+test('KNO-350: a model-written page note with no cited insurer line gives no pointer', async () => {
+  let called = 0;
+  const agent = () => ({ async generate({ prompt }) {
+    called += 1;
+    const fact = (parseRenderedReference(prompt).payload.facts ?? []).find(item => /^30 days/.test(String(item.value)));
+    return { output: { status: 'extracted_unverified', headline: 'Answer from the documents.', member: null, evidence: [], answer: 'Yes (policy wording, page 30):', factsUsed: [fact.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+  } });
+  const { answer } = await createOfflineChat({ mode: 'ok', env: FLAG_ON, householdMemory: true, agent }).ask('Is a private room covered?');
+  assert.equal(called, 1);
+  assert.equal(answer.answer_source, 'deterministic');
+  assert.doesNotMatch(answer.answer, /See the cited line|Yes \(/);
+});
+
+// Known gap, tracked separately: a question that is neither yes/no nor a limit yes/no keeps the model's bare word, as on origin/main.
+test('KNO-350 must not change: a question that asks for a value keeps its reply', async () => {
+  const reply = await askCorpusCiting('What is the room rent limit?', facts => [facts.find(fromInsurer)]);
+  assert.equal(reply.answer, "Yes (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.");
+});
+
+// A limit yes/no question answered from own facts: the card headline is the model's own headline, so the word check applies to it too.
+const askOwnLimit = async headline => {
+  const agent = () => ({ async generate({ prompt }) {
+    const own = (parseRenderedReference(prompt).payload.facts ?? []).find(fact => !fromInsurer(fact));
+    return { output: { status: 'extracted_unverified', headline, member: null, evidence: [], answer: 'The schedule prints it.', factsUsed: [own.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+  } });
+  const { answer } = await createOfflineChat({ mode: 'ok', env: FLAG_ON, householdMemory: true, agent }).ask('Is there a limit on room rent?');
+  assert.equal(answer.answer_source, 'model');
+  return answer;
+};
+for (const word of ['Yes', 'No', 'Haan', 'Yes!', '**Yes**']) {
+  test(`KNO-350: a model headline that is only ${JSON.stringify(word)} is not the card headline`, async () => {
+    assert.equal((await askOwnLimit(word)).card.headline, 'The schedule prints it.');
+  });
+}
+
+test('KNO-350 must not change: a model headline with words after the yes keeps them', async () => {
+  assert.equal((await askOwnLimit('Yes, the sum insured is Rs 10,00,000')).card.headline, 'The sum insured is Rs 10,00,000');
+});
+
+for (const word of ['Haan! Haan!', 'Yes? No.', 'Yes yes yes', 'Yes/No', 'Yes\u2026', '\u2018No\u2019']) {
+  test(`KNO-350: yes/no words only, as in ${JSON.stringify(word)}, give the pointer`, async () => {
+    const reply = await askCitingInsurer(COVERAGE_ASK, word);
+    assert.equal(reply.answer, POINTER_REPLY);
+  });
+}
+
+// A yes/no word with anything else beside it is a sentence, not a bare word. Replies are origin/main's.
+test('KNO-350 must not change: a text with words or numbers beside the yes/no word keeps its reply', async () => {
+  const dialysis = { question: 'Is dialysis covered?', cite: /9 sittings/ };
+  for (const [ask, text, lead, page] of [
+    [LIMIT_ASK, 'No, 1% applies', '', 5],
+    [dialysis, 'No. 9 of the schedule lists it.', LEAD, 4],
+    [COVERAGE_ASK, 'No-claim bonus is added.', LEAD, 4],
+    [COVERAGE_ASK, 'Yes (up to Rs 2,000)', LEAD, 4],
+  ]) {
+    const reply = await askCitingInsurer(ask, text);
+    assert.equal(reply.answer_source, 'model', text);
+    assert.equal(reply.answer, `${lead}${text.replace(/\.$/, '')} (policy wording, page ${page}).${INSURER_SOURCE}`, text);
+  }
 });
