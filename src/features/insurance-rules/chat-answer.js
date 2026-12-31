@@ -112,7 +112,9 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
           const quote = String(clause.window ?? clause.text).replace(/\s+/g, ' ').slice(0, 300);
           const place = clause.page ? ` (page ${clause.page})` : '';
           const docName = clause.documentKind === 'policy_schedule' ? 'policy schedule' : 'policy wording';
-          lines.push(clause.excluded ? `- Your ${docName} excludes this${place}: ${quote}` : `- From your ${docName}${place}: ${quote}`);
+          // `tag`: set only when code answers per policy (KNO-353), so each clause says whose it is.
+          const whose = clause.tag ? `${clause.tag}: ` : '';
+          lines.push(clause.excluded ? `- ${whose}Your ${docName} excludes this${place}: ${quote}` : `- ${whose}From your ${docName}${place}: ${quote}`);
         }
         if (missingTopics.length > 0) lines.push('- Some of what you asked is not printed in your policy documents.');
       } else if (insurerSearched) {

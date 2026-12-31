@@ -137,40 +137,6 @@
   "answer_source": "deterministic",
   "calls": 0
  },
- "E9 b": {
-  "answer": "Depends - check with your insurer. It says: \"Maternity expenses are covered up to Rs 55,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "depends",
-   "ruleResultId": "answer_depends:turn",
-   "headline": "It says: \"Maternity expenses are covered up to Rs 55,000 under this...\" (policy...",
-   "explanation": "It says: \"Maternity expenses are covered up to Rs 55,000 under this...\" (policy wording, page 1). Source: the insurer's general wording for your plan, not your uploaded documents.",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "w-4c32d46e80d185cb",
-     "factIds": [],
-     "tier": "ida_wording",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "Maternity expenses are covered up to Rs 55,000 under this policy.",
-     "label": "From the insurer's wording, not checked",
-     "holdingId": "hold-l"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Depends - check with your insurer. It says: \"Maternity expenses are covered up to Rs 55,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
-   "legalReview": "pending"
-  },
-  "answer_source": "model",
-  "calls": 1
- },
  "E10 When does my policy end?": {
   "answer": "This isn't in your documents or the insurer's wording.",
   "card": {
@@ -2181,32 +2147,6 @@
   "answer_source": "deterministic",
   "calls": 0
  },
- "X39 off": {
-  "answer": "I could not find a maternity waiting period or maternity cover in your documents or the insurer's wording for your plan.",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "unknown",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "I could not find a maternity waiting period or maternity cover in your documents or...",
-   "explanation": "I could not find a maternity waiting period or maternity cover in your documents or the insurer's wording for your plan.",
-   "conditions": [],
-   "sources": [],
-   "gaps": [],
-   "actions": [
-    {
-     "kind": "ask_followup",
-     "label": "Ask a related question"
-    }
-   ],
-   "followups": [],
-   "speech": null,
-   "answer": "I could not find a maternity waiting period or maternity cover in your documents or the insurer's wording for your plan.",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
  "X45 What if I do not pay my premium?": {
   "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
   "card": {
@@ -2426,6 +2366,78 @@
    "followups": [],
    "speech": null,
    "answer": "This isn't in your documents or the insurer's wording.\n\nWhat we know about this illness on your policy:\nMother (Sunita Verma): Diabetes - PED wait 1111 days, covered from 16 Jan 2027.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "R20 off": {
+  "answer": "Depends - check with your insurer. Your policy has a 1400-day waiting period for the named diseases and procedures; counted from the policy start on your schedule, it ends on 1 Nov 2027. Read from your policy schedule, not yet confirmed by you.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "fact_verdict:fact-hold-k-1",
+   "headline": "Your policy has a 1400-day waiting period for the named diseases and procedures;...",
+   "explanation": "Your policy has a 1400-day waiting period for the named diseases and procedures; counted from the policy start on your schedule, it ends on 1 Nov 2027. Read from your policy schedule, not yet confirmed by you.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-7341d7d8ee560d2c",
+     "factIds": [
+      "fact-hold-k-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "waiting specific",
+     "label": "Not confirmed",
+     "holdingId": "hold-k"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. Your policy has a 1400-day waiting period for the named diseases and procedures; counted from the policy start on your schedule, it ends on 1 Nov 2027. Read from your policy schedule, not yet confirmed by you.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "R20 cite": {
+  "answer": "Depends - check with your insurer. Your policy has a 1400-day waiting period for the named diseases and procedures; counted from the policy start on your schedule, it ends on 1 Nov 2027. Read from your policy schedule, not yet confirmed by you.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "fact_verdict:fact-hold-k-1",
+   "headline": "Your policy has a 1400-day waiting period for the named diseases and procedures;...",
+   "explanation": "Your policy has a 1400-day waiting period for the named diseases and procedures; counted from the policy start on your schedule, it ends on 1 Nov 2027. Read from your policy schedule, not yet confirmed by you.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-7341d7d8ee560d2c",
+     "factIds": [
+      "fact-hold-k-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "waiting specific",
+     "label": "Not confirmed",
+     "holdingId": "hold-k"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. Your policy has a 1400-day waiting period for the named diseases and procedures; counted from the policy start on your schedule, it ends on 1 Nov 2027. Read from your policy schedule, not yet confirmed by you.",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",

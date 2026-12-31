@@ -8,7 +8,7 @@ import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
 import { WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { endedPolicies, keepsEndedPolicies } from '../src/features/insurance-rules/ended-policies.js';
-import { holdingsNamedApart } from '../src/features/insurance-rules/named-holding.js';
+import { holdingsNamedApart, withoutPolicyNames } from '../src/features/insurance-rules/named-holding.js';
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
@@ -194,7 +194,6 @@ test('E8 a sum insured is never borrowed from an ended policy', async () => {
 
 const E9 = [
   [base('E9 a', home({ D: [ended('2024-11-18')], M: [ended('2025-03-05')] }), AMB), { D: '18 November 2024', M: '5 March 2025' }],
-  [base('E9 b', home({ L: [ended('2025-03-05')], N: [ended('2025-03-05')], S: [ended('2025-03-05')] }, { wording: mat, mode: 'cite' }), MAT), { L: '5 March 2025', N: '5 March 2025', S: '5 March 2025' }],
 ];
 test('E9 when every policy ended none is left out', async () => {
   for (const [key, dates] of E9) {
@@ -204,6 +203,15 @@ test('E9 when every policy ended none is left out', async () => {
     assert.equal(row.now.calls, row.was.calls, key);
     traced(row.now, Object.keys(dates));
   }
+});
+
+test('E9 b cite when every policy ended each value is on its own named line, with no answer model', async () => {
+  const now = await ask(home({ L: [ended('2025-03-05')], N: [ended('2025-03-05')], S: [ended('2025-03-05')] }, { wording: mat, mode: 'cite' }), MAT);
+  same3(now);
+  for (const id of ['L', 'N', 'S']) { onlyOn(now, id, POLICIES[id].maternity); holds(now, ENDED(POLICIES[id].name, '5 March 2025')); }
+  without(now, [NOT_USED]);
+  traced(now, ['L', 'N', 'S']);
+  assert.equal(answerPrompts(now).length, 0, 'an answer model ran');
 });
 
 const E10 = ['When does my policy end?', 'Was ambulance covered under my expired policy?', 'What was the ambulance cover last year?']
@@ -521,9 +529,8 @@ test('X35 which questions keep ended policies: words and lists, each way', () =>
 const underInsurer = (id, insurerName) => { const pack = packOf(id, mat); return { ...pack, product: { ...pack.product, insurerName } }; };
 const x39Home = mode => home({ K: [ended('2025-03-05')], M: [run] }, { mode, linkedPacks: { 'hold-k': underInsurer('K', 'HDFC ERGO'), 'hold-m': underInsurer('M', 'Star Health') } });
 const X39_ASK = 'Compare Star Health and HDFC ERGO maternity cover for me.';
-const X39 = [base('X39 off', x39Home('off'), X39_ASK)];
-test('X39 cite a compare over an ended and a running policy gives one named line for each', async () => {
-  const now = await ask(x39Home('cite'), X39_ASK);
+for (const mode of ['off', 'cite']) test(`X39 ${mode} a compare over an ended and a running policy gives one named line for each`, async () => {
+  const now = await ask(x39Home(mode), X39_ASK);
   same3(now);
   onlyOn(now, 'K', '11,000');
   onlyOn(now, 'M', '22,000');
@@ -532,13 +539,24 @@ test('X39 cite a compare over an ended and a running policy gives one named line
   traced(now, ['K', 'M']);
   assert.equal(answerPrompts(now).length, 0, 'an answer model ran');
 });
-test('X39 a compare naming an ended policy keeps it and says it ended', async () => {
-  for (const key of X39) {
-    const row = await pair(key);
-    tail(row, [ENDED('Karvi Shield Plus', '5 March 2025')]);
-    assert.ok(!row.now.shown.includes(NOT_USED), key);
-    traced(row.now, ['K', 'M']);
-  }
+// The names and compare words say which policy, so they must not hide the wording line that answers.
+for (const question of ['Compare my old and new policy maternity cover', 'Is maternity covered in Star Health and HDFC ERGO?', 'Star Health and HDFC ERGO maternity cover']) {
+  for (const mode of ['off', 'cite']) test(`X60 ${mode} "${question}" gives one named line for each`, async () => {
+    const now = await ask(x39Home(mode), question);
+    same3(now);
+    onlyOn(now, 'K', '11,000');
+    onlyOn(now, 'M', '22,000');
+    holds(now, ENDED('Karvi Shield Plus', '5 March 2025'));
+  });
+}
+test('X61 only held names and compare words leave the search text', () => {
+  const names = new Map([['e', { productName: 'Care', insurerName: 'Care Health' }], ['r', { productName: 'Morvane Health Plus', insurerName: STAR }]]);
+  const left = text => withoutPolicyNames({ text, holdingIds: ['e', 'r'], names });
+  assert.equal(left('Compare day care in my Care policy and Star Health'), 'day care in policy and');
+  assert.equal(left('Compare new born baby cover in Morvane Health Plus'), 'new born baby cover in');
+  assert.equal(left('Star Health vs Morvane Health Plus'), 'Star Health vs Morvane Health Plus');
+  assert.equal(left('Is maternity covered in HDFC ERGO?'), 'Is maternity covered in HDFC ERGO?');
+  assert.equal(left('Compare maternity in Star Health and HDFC ERGO'), 'maternity in and hdfc ergo');
 });
 
 test('X36 an unreadable end day never marks a policy as ended', () => {
@@ -1071,7 +1089,8 @@ for (const [id, sentence, served] of [['Z', 'Cataract surgery is covered as a da
     const now = await askPorts({ held: { [id]: [ended('2025-03-05')], M: [run] }, question: AMB, wording: amb, reply: (input, task) => (task === 'intent_classify' ? {} : said(sentence, [lineIn(input, '2,500')])) });
     if (served) {
       assert.equal(now.answer.answer_source, 'model', `${now.answer.model_status}: ${now.text}`);
-      assert.ok(now.text.includes(sentence), now.text);
+      // The reply puts the page reference before the closing full stop.
+      assert.ok(now.text.includes(sentence.slice(0, -1)), now.text);
     } else {
       assert.equal(now.answer.model_status, 'left_out_policy_named', now.text);
       assert.ok(!now.shown.includes(sentence), now.text);
@@ -1190,6 +1209,34 @@ test('R19 a household with one policy, ended, is unchanged', async () => {
   assert.match(row.was.answer, /covered from/i, `control: ${row.was.answer}`);
   assertBase(row); noLine(row.now);
 });
+
+// The specific-disease wait: its lead works out a future end date, which an ended policy cannot have.
+const specificWait = fact('waiting_specific', { days: 1400 });
+const CATARACT = () => 'Cataract surgery has a specified waiting period.';
+const insuredSince = (id, iso) => [{ id: `row-${id}`, holdingId: holdingId(id), memberId: 'm-self', state: 'confirmed', page: 1, insuredSince: iso, listedConditions: null }];
+const cataractHome = (held, mode) => home(held, { mode, env: PED_ENV, wording: CATARACT, household: { ...sickFamily([]), declarations: [], rowsByHolding: Object.fromEntries(Object.keys(held).map(id => [holdingId(id), insuredSince(id, id === 'M' ? '2026-06-01' : '2024-01-01')])) } });
+const CATARACT_K = 'Is cataract covered under Karvi Shield Plus?';
+const WAIT_DATE = /(?:ends on|starts on|covered from) \d/i;
+const CATARACT_KM = { K: [ended('2025-03-05'), specificWait], M: [run, specificWait] };
+const R20 = Object.fromEntries(['off', 'cite'].map(mode => [mode, base(`R20 ${mode}`, cataractHome({ K: CATARACT_KM.K }, mode), CATARACT_K)]));
+for (const mode of ['off', 'cite']) {
+  test(`R20 ${mode} the wait of a named ended policy gives no future date`, async () => {
+    const now = await ask(cataractHome(CATARACT_KM, mode), CATARACT_K);
+    same3(now);
+    assert.doesNotMatch(now.shown.replaceAll(K_ENDED, ''), WAIT_DATE, now.text);
+    holds(now, K_ENDED);
+  });
+  test(`R20 ${mode} one policy, ended, is unchanged`, async () => {
+    const row = await pair(R20[mode]);
+    assert.match(row.was.answer, /ends on 1 Nov 2027/, `control: ${row.was.answer}`);
+    assertBase(row); noLine(row.now);
+  });
+  test(`R20 ${mode} the running policy still gives its date`, async () => {
+    const now = await ask(cataractHome(CATARACT_KM, mode), 'Is cataract covered under Morvane Health Plus?');
+    same3(now);
+    assert.match(now.text, /ends on 1 Apr 2030/, now.text);
+  });
+}
 
 const F6 = [['false', { ...ENV, CHAT_MULTI_POLICY_ENABLED: 'false' }], ['unset', ENV_UNSET]].flatMap(([flag, env]) => ['off', 'cite']
   .map(mode => base(`F6 flag ${flag} ${mode}`, home(NO_SUM_K, { mode, env }), SUM)));

@@ -69,6 +69,13 @@ export function namedHolding({ message, holdingIds, names }) {
   return hits.size === 1 ? [...hits][0] : null;
 }
 
+/** True for a plan name of one word: "Care" and "Shield" are also everyday words. */
+export const isOneWordName = value => normalisedName(value) !== '' && !normalisedName(value).includes(' ');
+// Such a name counts only as "my Care policy". A miss is safe: the ended policy is left out and the answer says so.
+const OWNER_WORD = '(?:my|our|your|the|this|that|in|under|old|mera|meri|mere)';
+const oneWordNameUse = (product, flags) => new RegExp(`(?:^|\\b${OWNER_WORD} )${product.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (?=(?:policy|plan)\\b)`, flags);
+const namesProduct = (question, product) => (isOneWordName(product) ? oneWordNameUse(product, 'u').test(question) : holdsPhrase(question, product));
+
 /**
  * The `candidates` a text names by product or insurer (KNO-353). WHY a name that also fits one of `others` does not count: after a renewal
  * with the same insurer, the insurer's name points at the running policy.
@@ -82,7 +89,7 @@ export function holdingsNamedApart({ text, candidates, others, names }) {
   const withoutOthers = products.reduce((left, product) => ` ${left} `.split(` ${product} `).join(' ').trim(), question);
   return candidates.filter((id) => {
     const { product, insurer } = planOf(id);
-    if (holdsPhrase(question, product) && !products.some(other => holdsPhrase(other, product))) return true;
+    if (namesProduct(question, product) && !products.some(other => holdsPhrase(other, product))) return true;
     if (insurer === '') return false;
     if (holdsPhrase(withoutOthers, insurer) && !rest.some(plan => plan.insurer === insurer)) return true;
     return INSURER_MATCHERS.some(matcher => matcher.test(withoutOthers) && matcher.test(insurer) && !rest.some(plan => matcher.test(plan.insurer)));
@@ -173,4 +180,21 @@ export function heldCompareText({ message, names }) {
     return question.replace(first, ' ').replace(second, ' ');
   }
   return null;
+}
+
+const COMPARE_WORDS = /\b(?:compare|compared|comparing|comparison|versus|vs|difference|between|(?:new|current|both)(?= (?:policy|policies|plans?)\b))\b/gu;
+/** The search words of a question over several policies, one of them ended (KNO-353), without the held plan and insurer names and the compare words: they say which policy, no wording prints them beside the term. */
+export function withoutPolicyNames({ text, holdingIds, names }) {
+  const plans = holdingIds.map(id => ({ product: normalisedName(names.get(id)?.productName), insurer: normalisedName(names.get(id)?.insurerName) }));
+  let left = normalise(text);
+  for (const product of plans.map(plan => plan.product).filter(Boolean).sort((a, b) => b.length - a.length)) {
+    if (isOneWordName(product)) left = left.replace(oneWordNameUse(product, 'gu'), ' ');
+    else left = ` ${left} `.split(` ${product} `).join(' ').trim();
+  }
+  for (const { insurer } of plans.filter(plan => plan.insurer !== '')) {
+    left = ` ${left} `.split(` ${insurer} `).join(' ').trim();
+    for (const matcher of INSURER_MATCHERS.filter(item => item.test(insurer))) left = left.replace(new RegExp(matcher.source, 'gi'), ' ');
+  }
+  left = left.replace(COMPARE_WORDS, ' ').replace(/\s+/g, ' ').trim();
+  return left === normalise(text) || left === '' ? text : left;
 }
