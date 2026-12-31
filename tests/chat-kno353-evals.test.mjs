@@ -646,6 +646,18 @@ test('X49 earlier answers about a left-out policy are stubbed for every model ca
   clean(await askPorts({ ...TWO_TURNS, question: 'What is the cataract waiting period?', digest: { topic: 'specific_waiting', quote }, reply: input => said(quote, [lineIn(input, quote)]) }), ['chat_answer']);
 });
 
+test('X60 earlier answers about an ended policy stay out of a question naming a running one', async () => {
+  const question = 'Is maternity covered under Morvane Health Plus?';
+  const now = await askPorts({ ...TWO_TURNS, question, wording: mat, reply: input => said('It is covered up to Rs 22,000.', [lineIn(input, '22,000')]) });
+  assert.equal(now.answer.answer_source, 'model', now.text);
+  for (const part of ['Karvi', 'Quorel', '11,000', 'Untraced reply', 'Unreadable reply']) assert.ok(!now.sent.includes(part), `${part} was sent`);
+  assert.ok(now.sent.includes('Tell me about maternity.') && now.sent.includes('Morvane pays ambulance as printed.'));
+  const naming = await askPorts({ ...TWO_TURNS, question, wording: mat, reply: input => said('Karvi Shield Plus covers it.', [lineIn(input, '22,000')]) });
+  assert.equal(naming.answer.model_status, 'left_out_policy_named', naming.text);
+  const none = await askPorts({ ...TWO_TURNS, held: { K: [run], M: [run] }, question, wording: mat, reply: input => said('It is covered up to Rs 22,000.', [lineIn(input, '22,000')]) });
+  assert.ok(none.sent.includes('Quorel General pays maternity up to Rs 11,000.'), 'control: with no ended policy the history is unchanged');
+});
+
 test('X50 a model answer naming a left-out policy is not served', async () => {
   const quote = 'Cataract waiting period is 24 months.';
   for (const answer of ['Karvi Shield Plus covers it.', 'Quorel General covers it.']) {

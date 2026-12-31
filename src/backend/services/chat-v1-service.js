@@ -1800,6 +1800,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let planNames = new Map();
             // KNO-353: `leftOut` is not `narrowed`: several policies may remain, so a model answer must still name its policies.
             let leftOutIds = [];
+            // Every ended policy this answer does not use: the left-out ones, or those beside a named policy.
+            let outOfScopeEnded = [];
             let endedDocumentIds = [];
             let allTags = new Map();
             let endedNotes = [];
@@ -1827,18 +1829,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 endedNotes = [...ended].filter(([id]) => !named || id === named)
                   .map(([id, endIso]) => (leftOutIds.includes(id) ? leftOutLine({ tag: allTags.get(id), endIso, runningTags: scopeTags }) : endedLine({ tag: allTags.get(id), endIso })));
               }
-              endedDocumentIds = [...new Set(gathered.documents.filter(item => ended.has(item.holdingId) && !context.holdingIds.includes(item.holdingId)).map(item => item.documentId))];
+              outOfScopeEnded = [...ended.keys()].filter(id => !context.holdingIds.includes(id));
+              endedDocumentIds = [...new Set(gathered.documents.filter(item => outOfScopeEnded.includes(item.holdingId)).map(item => item.documentId))];
             }
             const leftOut = leftOutIds.length > 0;
-            if (leftOut) {
-              // An earlier answer may quote a policy left out now; its text goes to no model. An unread trace is treated the same way.
-              const restsOnLeftOut = async (turn) => {
+            if (outOfScopeEnded.length > 0) {
+              // An earlier answer may quote a policy this one does not use; its text goes to no model. An unread trace is treated the same way.
+              const restsOnEnded = async (turn) => {
                 try {
                   const holdingIds = (await chatRepository.trace({ householdId, turnId: turn.id }))?.holdingIds;
-                  return !Array.isArray(holdingIds) || holdingIds.some(id => leftOutIds.includes(id));
+                  return !Array.isArray(holdingIds) || holdingIds.some(id => outOfScopeEnded.includes(id));
                 } catch { return true; }
               };
-              modelHistory = await Promise.all(modelHistory.map(async turn => (turn.role === 'assistant' && await restsOnLeftOut(turn) ? { ...turn, text: LEFT_OUT_TURN_STUB } : turn)));
+              modelHistory = await Promise.all(modelHistory.map(async turn => (turn.role === 'assistant' && await restsOnEnded(turn) ? { ...turn, text: LEFT_OUT_TURN_STUB } : turn)));
             }
             // R3c NF3: see settleClashLines.
             const settled = settleClashLines(memoryAnswer, context.conflicts);
@@ -2003,8 +2006,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const text = [answer.text, answer.headline].join('\n');
               // WHY as written and not normalised: "on a policy, a limit applies" must not read as the tag "Policy A".
               const scopeTags = context.holdingIds.map(id => allTags.get(id));
-              const holdsTag = leftOutIds.some(id => !scopeTags.some(tag => tag.includes(allTags.get(id))) && text.split(allTags.get(id)).slice(1).some(after => !/^[\p{L}\p{N}]/u.test(after)));
-              if (leftOut && (holdsTag || holdingsNamedApart({ text, candidates: leftOutIds, others: context.holdingIds, names: planNames }).length > 0)) return 'left_out_policy_named';
+              const holdsTag = outOfScopeEnded.some(id => !scopeTags.some(tag => tag.includes(allTags.get(id))) && text.split(allTags.get(id)).slice(1).some(after => !/^[\p{L}\p{N}]/u.test(after)));
+              if (outOfScopeEnded.length > 0 && (holdsTag || holdingsNamedApart({ text, candidates: outOfScopeEnded, others: context.holdingIds, names: planNames }).length > 0)) return 'left_out_policy_named';
               return null;
             };
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
