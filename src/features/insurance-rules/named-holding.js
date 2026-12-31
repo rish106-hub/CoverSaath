@@ -69,6 +69,26 @@ export function namedHolding({ message, holdingIds, names }) {
   return hits.size === 1 ? [...hits][0] : null;
 }
 
+/**
+ * The `candidates` a text names by product or insurer (KNO-353). WHY a name that also fits one of `others` does not count: after a renewal
+ * with the same insurer, the insurer's name points at the running policy.
+ */
+export function holdingsNamedApart({ text, candidates, others, names }) {
+  const planOf = id => ({ product: normalisedName(names.get(id)?.productName), insurer: normalisedName(names.get(id)?.insurerName) });
+  const rest = others.map(planOf);
+  // The other policies' product names go first, so an insurer's word inside one is not read as that insurer.
+  const products = rest.map(plan => plan.product).filter(Boolean).sort((a, b) => b.length - a.length);
+  const question = normalise(text);
+  const withoutOthers = products.reduce((left, product) => ` ${left} `.split(` ${product} `).join(' ').trim(), question);
+  return candidates.filter((id) => {
+    const { product, insurer } = planOf(id);
+    if (holdsPhrase(question, product) && !products.some(other => holdsPhrase(other, product))) return true;
+    if (insurer === '') return false;
+    if (holdsPhrase(withoutOthers, insurer) && !rest.some(plan => plan.insurer === insurer)) return true;
+    return INSURER_MATCHERS.some(matcher => matcher.test(withoutOthers) && matcher.test(insurer) && !rest.some(plan => matcher.test(plan.insurer)));
+  });
+}
+
 // A8: held-aware insurer check for compare questions. A compare that names an insurer the household does not hold is declined like today's
 // other-insurer compare; an insurer the household holds is never "other". Pure: the caller loads the names.
 const COMPARE_INSURER_MATCHERS = COMPARE_INSURER_PATTERNS.map(pattern => new RegExp(`\\b(?:${pattern})\\b`, 'i'));

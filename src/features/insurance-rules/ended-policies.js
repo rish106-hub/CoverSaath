@@ -1,19 +1,19 @@
 // Which policies have ended, which questions keep them, and the sentence that says so (KNO-353), so an ended policy is never shown as current cover.
-// Pure; the caller passes today. An end day that is missing, impossible, disputed or read two ways is unknown and counts as running.
+// Pure; the caller passes today. An end day that is missing, impossible or disputed is unknown and counts as running.
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
 const END_DAY_KEYS = Object.freeze(['end_date', 'policy_period']);
 const HISTORY_KEYS = Object.freeze(['renewal_date', 'end_date', 'policy_period', 'start_date', 'issue_date']);
-const END_WORDS = /\b(?:end|ends|ending|ended|expire|expires|expired|expiring|expiry|lapsed|khatam|last\s+year|last\s+policy)\b/;
+const END_WORDS = /\b(?:end|ends|ending|ended|expire|expires|expired|expiring|expiry|lapsed|discontinued|khatam|last\s+year|last\s+policy)\b/;
 // WHY a noun within three words: "past illness" and "65 year old mother" are about a person, "my old policy" is about a policy.
-const PAST_POLICY = /(?<!\b(?:years?|yrs?|months?)[\s-]+)\b(?:old|former|past|previous|earlier|pichl[aei]|puran[aei])(?:[^\p{L}\p{M}\p{N}'\u2019]+[\p{L}\p{M}\p{N}'\u2019]+){0,2}[^\p{L}\p{M}\p{N}'\u2019]+(?:policy|policies|plans?|cover|coverage|insurance|insurer|years?|saal)\b/u;
+const PAST_POLICY = /(?<!\b(?:years?|yrs?|months?)[\s-]+)\b(?:old|older|former|past|previous|earlier|pichl[aei]|puraa?n[aei])(?:[^\p{L}\p{M}\p{N}'\u2019]+[\p{L}\p{M}\p{N}'\u2019]+){0,2}[^\p{L}\p{M}\p{N}'\u2019]+(?:policy|policies|plans?|cover|coverage|insurance|insurer|years?|saal)\b/u;
 const EARLIER_LAST = /\bearlier[^\p{L}\p{N}]*$/u;
 const LIST_QUESTION = /\b(?:which|what|how\s+many)\s+(?:policy|policies|plan|plans)\s+(?:do|did)\s+(?:i|we)\s+have\b|\b(?:list|show)\s+(?:me\s+)?(?:all\s+)?(?:my|our)\s+(?:policies|plans)\b/;
 // WHY the checks around it: "20255" and "2025.50" are not years; "05.03.2025" holds one.
 const YEAR = /(?<!\d)(?:199\d|20\d{2})(?!\d)(?![.,]\d)/g;
 const MONEY_BEFORE = /(?:\brs\.?|\binr|\u20b9)\s*$/;
-const MONEY_AFTER = /^\s*(?:rupees\b|lakhs?\b|crores?\b|\/-)/;
+const MONEY_AFTER = /^\s*(?:rs\b|inr\b|rupees?\b|lakhs?\b|crores?\b|\/-)/;
 
 const isRealDay = iso => {
   if (typeof iso !== 'string' || !ISO_DAY.test(iso)) return false;
@@ -33,8 +33,9 @@ export function endedPolicies({ holdingIds, facts, conflicts, todayIso }) {
     if (conflicts.some(conflict => conflict.holdingId === holdingId && END_DAY_KEYS.includes(conflict.factKey))) continue;
     const valueOf = factKey => facts.find(fact => fact.holdingId === holdingId && fact.factKey === factKey)?.value;
     const read = [valueOf('end_date')?.iso, valueOf('policy_period')?.endIso].filter(iso => iso !== undefined && iso !== null);
-    if (read.length === 0 || !read.every(iso => isRealDay(iso) && iso === read[0])) continue;
-    if (read[0] < todayIso) ended.set(holdingId, read[0]);
+    // Two different end days count only when both are past; the later one is named.
+    if (read.length === 0 || !read.every(iso => isRealDay(iso) && iso < todayIso)) continue;
+    ended.set(holdingId, read.sort().at(-1));
   }
   return ended;
 }
