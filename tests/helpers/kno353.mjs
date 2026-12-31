@@ -18,6 +18,14 @@ const POLICIES = {
 Object.assign(POLICIES, {
   Z: { name: 'Life', insurer: 'Tarnis Health', sumMinor: 30_000_000, ambulance: '4,500', maternity: '44,000' },
   G: { name: 'Gold', insurer: 'Pellivar General', sumMinor: 60_000_000, ambulance: '5,500', maternity: '55,000' },
+  V: { name: 'Nova', insurer: 'Ombrex Insurance', sumMinor: 80_000_000, ambulance: '1,200', maternity: '11,500' },
+  Y: { name: 'Day', insurer: 'Quorel General', sumMinor: 90_000_000, ambulance: '2,200', maternity: '21,500' },
+  E: { name: 'Zenith', insurer: 'Vantrel Assurance', sumMinor: 100_000_000, ambulance: '3,200', maternity: '31,500' },
+  C: { name: 'Care', insurer: 'Tarnis Health', sumMinor: 110_000_000, ambulance: '4,200', maternity: '41,500' },
+  A: { name: 'Anchor', insurer: 'Cindrel Assurance', sumMinor: 120_000_000, ambulance: '5,200', maternity: '51,500' },
+  H: { name: 'Home', insurer: 'Yostrel Insurance', sumMinor: 130_000_000, ambulance: '6,200', maternity: '61,500' },
+  T: { name: 'Sathi', insurer: 'Quorel General', sumMinor: 140_000_000, ambulance: '7,200', maternity: '71,500' },
+  B: { name: 'Aaram', insurer: 'Vantrel Assurance', sumMinor: 150_000_000, ambulance: '8,200', maternity: '81,500' },
 });
 const C = '2026-12-31T06:00:00Z';
 const ENV = { ...PROFILES['prod-2026-12-07'], CHAT_MULTI_POLICY_ENABLED: 'true' };

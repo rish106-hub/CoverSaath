@@ -70,7 +70,7 @@ function faultsOf(answer, held) {
   }
   const everything = JSON.stringify([text, answer.card?.answer, answer.card?.headline, answer.card?.explanation, answer.computed]);
   if (ids.includes('K') && showsValueOf(everything, 'K') && !text.includes('Karvi Shield Plus has ended')) faults.push(`ended value without the ended line: ${text.slice(0, 200)}`);
-  for (const check of answer.computed?.checks ?? []) if (!Object.values(POLICIES).some(policy => check.detail.startsWith(policy.name))) faults.push(`computed without a name: ${check.detail}`);
+  for (const check of answer.computed?.checks ?? []) if (!ids.some(id => check.detail.startsWith(`${POLICIES[id].name}: `))) faults.push(`computed without a name: ${check.detail}`);
   if (ids.includes('K') && lines.some(line => line.includes('Karvi') && /(?:covered from|starts on|ends on) .*20(?:2[7-9]|3\d)/.test(line))) faults.push(`future date from an ended policy: ${text.slice(0, 200)}`);
   return { faults, shows: inText.length > 0 };
 }

@@ -198,6 +198,35 @@ test('F9 insurer names leave the search text of a mixed turn', async () => {
   assert.ok(calls.length > 0 && calls.every(call => !/quorel/i.test(call.query)), JSON.stringify(calls));
 });
 
+// F14: a one-word plan name inside an everyday phrase ("day care", "home care") names no plan.
+const tracedTo = r => [...r.exchanges[0].trace.holdingIds].sort();
+const premium = rupees => m('premium_total', rupees);
+test('F14 "day care" does not bring in the ended plan Day', async () => { for (const held of both({ V: [run], Y: [K0] })) {
+  const r = await ask(home(held), 'What is the day care limit under Nova?');
+  lacks(r, 'Day has ended'); lacks(r, 'Day is not used'); assert.deepEqual(tracedTo(r), ['hold-v']);
+} });
+test('F14 "my health care policy" does not bring in the ended plan Care', async () => { for (const held of both({ E: [run, premium(8228)], C: [K0, premium(9119)] })) {
+  const r = await ask(home(held), 'What is the premium of Zenith, my health care policy?');
+  assert.ok(lineOf(r, '8,228').startsWith('Zenith: '), r.text); lacks(r, '9,119'); lacks(r, 'Care has ended'); lacks(r, 'Care is not used');
+} });
+test('F14 "my health care policies" asks about both running plans', async () => { for (const held of both({ C: [run, premium(9119)], A: [run, premium(8228)] })) {
+  const r = await ask(home(held), 'what is the premium for my health care policies');
+  assert.ok(lineOf(r, '9,119').startsWith('Care: '), r.text); assert.ok(lineOf(r, '8,228').startsWith('Anchor: '), r.text);
+} });
+test('F14 "home care" does not hide that the ended plan is left out', async () => { for (const held of both({ H: [run], E: [K0] })) {
+  has(await ask(home(held), 'Is home care covered?'), LEFT('Zenith', DAY, 'Home'));
+} });
+test('F14 "home care" is asked of both running plans, not of Home alone', async () => { for (const held of both({ H: [run], V: [run] })) {
+  assert.deepEqual(tracedTo(await ask(home(held), 'Is home care covered?')), ['hold-h', 'hold-v']);
+} });
+test('F14 "sum insured on Sathi" names the ended plan', async () => { for (const held of both({ T: [K0], B: [run, sumOf('B')] })) {
+  const r = await ask(home(held), 'What was the sum insured on Sathi and what is it on Aaram?');
+  has(r, 'Sathi: I have not read the sum insured for this policy yet.'); has(r, ENDED('Sathi', DAY)); assert.ok(lineOf(r, 'INR').startsWith('Aaram: Sum insured: '), r.text);
+} });
+test('F14 a plan named beside the everyday phrase still counts', async () => { for (const held of both({ C: [run], A: [run] })) {
+  assert.deepEqual(tracedTo(await ask(home(held), 'What is the day care limit under Care?')), ['hold-c']);
+} });
+
 // The exit. A route that shows a term is named here whatever it does; a route added after the exit, or a second exit, fails.
 test('SEAL the prefix comes from the evidence shown', () => {
   const tags = new Map([['a', 'Life'], ['b', 'Gold Plus']]);

@@ -54,12 +54,19 @@ const COMPARE_SHAPES = [
 ];
 
 
+// WHY only for one-word names: "day care" or "home care" in a question is the treatment, not the plan called Day, Home or Care.
+const EVERYDAY_PHRASES = /\b(?:day|home|health|intensive|critical|medical|nursing|palliative) care\b|\blife (?:support|saving|threatening)\b|\bend of life\b/gu;
+
 export function namedHolding({ message, holdingIds, names }) {
   if (holdingIds.length < 2) return null;
   const question = normalise(message);
   if (COMPARE_CUE.test(question) || CANCELLING_CUES.some(cue => holdsPhrase(question, cue))) return null;
 
-  const hits = new Set(holdingIds.filter(id => holdsPhrase(question, normalisedName(names.get(id)?.productName))));
+  const plain = question.replace(EVERYDAY_PHRASES, ' ').replace(/\s+/g, ' ').trim();
+  const hits = new Set(holdingIds.filter((id) => {
+    const name = names.get(id)?.productName;
+    return holdsPhrase(isOneWordName(name) ? plain : question, normalisedName(name));
+  }));
   for (const matcher of INSURER_MATCHERS.filter(candidate => candidate.test(question))) {
     const holders = holdingIds.filter(id => matcher.test(normalisedName(names.get(id)?.insurerName)));
     // An insurer the household does not hold makes this a question about more than the held policy.
@@ -83,7 +90,7 @@ const oneWordNameUse = (product, flags) => {
     `(?:^|\\b${OWNER_WORD} )${name} (?=(?:policy|plan)\\b)`,
     `(?:^|\\b${LEAD_WORD} )${name} (?:s|ka|ki|ke) (?=\\p{L})`,
     `^${name} (?=${TERM_WORD}\\b)`,
-    `\\b${TERM_WORD} (?:of|in|under|for) ${name}${NAME_ENDS}`,
+    `\\b${TERM_WORD} (?:of|in|on|under|for) ${name}${NAME_ENDS}`,
     `\\b(?:covered|cover|included|insured|paid|payable|available|limit|premium|there) (?:in|under) ${name}${NAME_ENDS}`,
   ].join('|'), flags);
 };
