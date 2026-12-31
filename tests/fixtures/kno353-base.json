@@ -198,16 +198,30 @@
   "calls": 0
  },
  "E10 Was ambulance covered under my expired policy?": {
-  "answer": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+  "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nSelvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
   "card": {
    "contract": "answer-card/v1",
    "status": "evidence_found",
    "verdict": "unknown",
    "ruleResultId": null,
-   "headline": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy...",
-   "explanation": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule). Ravuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+   "headline": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).",
+   "explanation": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule). Ravuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule). Ravuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
    "conditions": [],
    "sources": [
+    {
+     "id": "f-44542e89b0cdf3f7",
+     "factIds": [
+      "fact-hold-s-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-s"
+    },
     {
      "id": "f-7e2acbc8e4e46754",
      "factIds": [
@@ -221,6 +235,20 @@
      "quote": "policy period",
      "label": "Read from your policy schedule, not yet confirmed by you",
      "holdingId": "hold-s"
+    },
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-r"
     },
     {
      "id": "f-3a8d7b0d36521b68",
@@ -241,137 +269,229 @@
    "actions": [],
    "followups": [],
    "speech": null,
-   "answer": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+   "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nSelvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
   "calls": 0
  },
  "E10 What was the ambulance cover last year?": {
-  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
   "card": {
    "contract": "answer-card/v1",
-   "status": "unknown",
+   "status": "evidence_found",
    "verdict": "unknown",
    "ruleResultId": null,
-   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
-   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "headline": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).",
+   "explanation": "Ravuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
    "conditions": [],
-   "sources": [],
-   "gaps": [],
-   "actions": [
+   "sources": [
     {
-     "kind": "ask_followup",
-     "label": "Ask a related question"
+     "id": "f-44542e89b0cdf3f7",
+     "factIds": [
+      "fact-hold-s-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-r"
     }
    ],
+   "gaps": [],
+   "actions": [],
    "followups": [],
    "speech": null,
-   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
   "calls": 0
  },
  "E11 Mere pichle policy mein ambulance cover tha kya?": {
-  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "answer": "Depends - check with your insurer. Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
   "card": {
    "contract": "answer-card/v1",
-   "status": "unknown",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
-   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
+   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
    "conditions": [],
-   "sources": [],
-   "gaps": [],
-   "actions": [
+   "sources": [
     {
-     "kind": "ask_followup",
-     "label": "Ask a related question"
+     "id": "f-7341d7d8ee560d2c",
+     "factIds": [
+      "fact-hold-k-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-k"
+    },
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-d"
     }
    ],
+   "gaps": [],
+   "actions": [],
    "followups": [],
    "speech": null,
-   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "answer": "Depends - check with your insurer. Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
   "calls": 0
  },
  "E11 Was ambulance covered in 2025?": {
-  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
   "card": {
    "contract": "answer-card/v1",
-   "status": "unknown",
+   "status": "evidence_found",
    "verdict": "unknown",
    "ruleResultId": null,
-   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
-   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
+   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
    "conditions": [],
-   "sources": [],
-   "gaps": [],
-   "actions": [
+   "sources": [
     {
-     "kind": "ask_followup",
-     "label": "Ask a related question"
+     "id": "f-7341d7d8ee560d2c",
+     "factIds": [
+      "fact-hold-k-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-k"
+    },
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-d"
     }
    ],
+   "gaps": [],
+   "actions": [],
    "followups": [],
    "speech": null,
-   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
   "calls": 0
  },
  "E12 a": {
-  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
   "card": {
    "contract": "answer-card/v1",
-   "status": "unknown",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
-   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "fact_verdict:fact-hold-m-1",
+   "headline": "Your ambulance cover is up to INR 2,500.",
+   "explanation": "Read from your policy schedule, not yet confirmed by you.",
    "conditions": [],
-   "sources": [],
-   "gaps": [],
-   "actions": [
+   "sources": [
     {
-     "kind": "ask_followup",
-     "label": "Ask a related question"
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-m"
     }
    ],
+   "gaps": [],
+   "actions": [],
    "followups": [],
    "speech": null,
-   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
   "calls": 0
  },
  "E12 b": {
-  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 7,500. Read from your policy schedule, not yet confirmed by you.",
   "card": {
    "contract": "answer-card/v1",
-   "status": "unknown",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
-   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "fact_verdict:fact-hold-r-1",
+   "headline": "Your ambulance cover is up to INR 7,500.",
+   "explanation": "Read from your policy schedule, not yet confirmed by you.",
    "conditions": [],
-   "sources": [],
-   "gaps": [],
-   "actions": [
+   "sources": [
     {
-     "kind": "ask_followup",
-     "label": "Ask a related question"
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-r"
     }
    ],
+   "gaps": [],
+   "actions": [],
    "followups": [],
    "speech": null,
-   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 7,500. Read from your policy schedule, not yet confirmed by you.",
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
@@ -2119,306 +2239,6 @@
   "answer_source": "deterministic",
   "calls": 0
  },
- "X10 Was ambulance covered under my expired policy?": {
-  "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nSelvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).",
-   "explanation": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule). Ravuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule). Ravuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-44542e89b0cdf3f7",
-     "factIds": [
-      "fact-hold-s-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-s"
-    },
-    {
-     "id": "f-7e2acbc8e4e46754",
-     "factIds": [
-      "fact-hold-s-0"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "policy period",
-     "label": "Read from your policy schedule, not yet confirmed by you",
-     "holdingId": "hold-s"
-    },
-    {
-     "id": "f-04defef8d5673948",
-     "factIds": [
-      "fact-hold-r-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-r"
-    },
-    {
-     "id": "f-3a8d7b0d36521b68",
-     "factIds": [
-      "fact-hold-r-0"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "policy period",
-     "label": "Read from your policy schedule, not yet confirmed by you",
-     "holdingId": "hold-r"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nSelvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
- "X10 What was the ambulance cover last year?": {
-  "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).",
-   "explanation": "Ravuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-44542e89b0cdf3f7",
-     "factIds": [
-      "fact-hold-s-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-s"
-    },
-    {
-     "id": "f-04defef8d5673948",
-     "factIds": [
-      "fact-hold-r-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-r"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
- "X11 Mere pichle policy mein ambulance cover tha kya?": {
-  "answer": "Depends - check with your insurer. Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "depends",
-   "ruleResultId": "answer_depends:turn",
-   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
-   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-7341d7d8ee560d2c",
-     "factIds": [
-      "fact-hold-k-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-k"
-    },
-    {
-     "id": "f-a9337627860bd845",
-     "factIds": [
-      "fact-hold-d-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-d"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Depends - check with your insurer. Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
- "X11 Was ambulance covered in 2025?": {
-  "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
-   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-7341d7d8ee560d2c",
-     "factIds": [
-      "fact-hold-k-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-k"
-    },
-    {
-     "id": "f-a9337627860bd845",
-     "factIds": [
-      "fact-hold-d-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-d"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
- "X12 a": {
-  "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "depends",
-   "ruleResultId": "fact_verdict:fact-hold-m-1",
-   "headline": "Your ambulance cover is up to INR 2,500.",
-   "explanation": "Read from your policy schedule, not yet confirmed by you.",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-848e7714f1418259",
-     "factIds": [
-      "fact-hold-m-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-m"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
- "X12 b": {
-  "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 7,500. Read from your policy schedule, not yet confirmed by you.",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "depends",
-   "ruleResultId": "fact_verdict:fact-hold-r-1",
-   "headline": "Your ambulance cover is up to INR 7,500.",
-   "explanation": "Read from your policy schedule, not yet confirmed by you.",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-04defef8d5673948",
-     "factIds": [
-      "fact-hold-r-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-r"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 7,500. Read from your policy schedule, not yet confirmed by you.",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
  "X32": {
   "answer": "Your nominee is listed on your policy schedule. I don't show names in this chat.",
   "card": {
@@ -2444,5 +2264,65 @@
   },
   "answer_source": "deterministic",
   "calls": 0
+ },
+ "X39 off": {
+  "answer": "I could not find a maternity waiting period or maternity cover in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find a maternity waiting period or maternity cover in your documents or...",
+   "explanation": "I could not find a maternity waiting period or maternity cover in your documents or the insurer's wording for your plan.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find a maternity waiting period or maternity cover in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X39 cite": {
+  "answer": "It says: \"Maternity expenses are covered up to Rs 11,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "It says: \"Maternity expenses are covered up to Rs 11,000 under this...\" (policy...",
+   "explanation": "It says: \"Maternity expenses are covered up to Rs 11,000 under this...\" (policy wording, page 1). Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-55215df365e1abc0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Maternity expenses are covered up to Rs 11,000 under this policy.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-k"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "It says: \"Maternity expenses are covered up to Rs 11,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
  }
 }

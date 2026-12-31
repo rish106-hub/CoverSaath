@@ -38,6 +38,8 @@ const sumOf = id => money(POLICIES[id].sumMinor);
 const amb = id => `Ambulance charges are payable up to Rs ${POLICIES[id].ambulance} per hospitalisation.`;
 const mat = id => `Maternity expenses are covered up to Rs ${POLICIES[id].maternity} under this policy.`;
 
+const limitOf = id => fact('ambulance_limit', { amountMinor: Number(POLICIES[id].ambulance.replace(',', '')) * 100 });
+
 const holdingId = id => `hold-${id.toLowerCase()}`;
 const packOf = (id, wording) => ({
   packVersion: 'e'.repeat(64), product: { productId: `prod_${id.toLowerCase()}`, productName: POLICIES[id].name, insurerName: POLICIES[id].insurer },
@@ -71,15 +73,6 @@ const baseRows = new Map();
 const base = (key, spec, question) => { assert.ok(!baseRows.has(key), key); baseRows.set(key, { spec, question }); return key; };
 const plain = value => JSON.parse(JSON.stringify(value));
 const keptOf = result => plain({ answer: result.answer.answer, card: result.answer.card, answer_source: result.answer.answer_source, calls: result.calls });
-// A row whose own inputs do not meet its stated precondition on the base commit, or that the spec contradicts. It stays asserted in full and carries `todo`;
-// the X test of the same number proves the same rule on inputs that do meet it.
-const INVALID = {
-  E10: 'BASE shows no ambulance amount for either ambulance question, and "When does my policy end?" is not a history question under spec rule 3',
-  E11: 'BASE is a not-found text without an ambulance amount for both history questions',
-  E12: 'BASE is a not-found text without an ambulance amount for both questions',
-  E17: 'variant b never calls the answer model on these inputs, so the provider-unavailable text cannot appear',
-};
-const invalid = row => ({ todo: `KNO-353 ${row}: ${INVALID[row]}` });
 const capturing = process.env.KNO353_CAPTURE_BASE === '1';
 const BASE = capturing ? {} : JSON.parse(readFileSync(FIXTURE, 'utf8'));
 // The row run on the code under test, beside the answer captured before the change.
@@ -209,8 +202,8 @@ test('E9 when every policy ended none is left out', async () => {
 });
 
 const E10 = ['When does my policy end?', 'Was ambulance covered under my expired policy?', 'What was the ambulance cover last year?']
-  .map(question => base(`E10 ${question}`, home({ S: [ended('2025-03-05')], R: [run] }), question));
-test('E10 a history question keeps the ended policy and says it ended', invalid('E10'), async () => {
+  .map(question => base(`E10 ${question}`, home({ S: [ended('2025-03-05'), limitOf('S')], R: [run, limitOf('R')] }), question));
+test('E10 a history question keeps the ended policy and says it ended', async () => {
   for (const key of E10) {
     const row = await pair(key);
     if (key.includes('ambulance')) assert.match(row.was.answer, /4,500|7,500/, key);
@@ -219,9 +212,9 @@ test('E10 a history question keeps the ended policy and says it ended', invalid(
   }
 });
 
-const E11_HELD = { K: [ended('2025-03-05')], D: [run] };
+const E11_HELD = { K: [ended('2025-03-05'), limitOf('K')], D: [run, limitOf('D')] };
 const E11 = ['Mere pichle policy mein ambulance cover tha kya?', 'Was ambulance covered in 2025?'].map(question => base(`E11 ${question}`, home(E11_HELD), question));
-test('E11 history by a Hinglish word or a year, whole words only', invalid('E11'), async () => {
+test('E11 history by a Hinglish word or a year, whole words only', async () => {
   for (const key of E11) {
     const row = await pair(key);
     assert.match(row.was.answer, /1,500|6,500/, key);
@@ -233,12 +226,12 @@ test('E11 history by a Hinglish word or a year, whole words only', invalid('E11'
   assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Dhruvika Arogya')}`);
 });
 
-const E12_HELD = { M: [ended('2025-03-05')], R: [run], L: [ended('2024-11-18')] };
+const E12_HELD = { M: [ended('2025-03-05'), limitOf('M')], R: [run, limitOf('R')], L: [ended('2024-11-18'), limitOf('L')] };
 const E12 = {
   a: base('E12 a', home(E12_HELD), 'Is ambulance covered under Morvane Health Plus?'),
   b: base('E12 b', home(E12_HELD), 'Is ambulance covered under Ravuna Protect?'),
 };
-test('E12 a question naming one policy', invalid('E12'), async () => {
+test('E12 a question naming one policy', async () => {
   const a = await pair(E12.a);
   assert.ok(a.was.answer.includes('2,500') && !/7,500|5,500/.test(a.was.answer), a.was.answer);
   tail(a, [ENDED('Morvane Health Plus', '5 March 2025')]);
@@ -310,14 +303,15 @@ const clarifyAgent = settings => ({ async generate() {
 } });
 const downAgent = () => ({ async generate() { throw Object.assign(new Error('provider down'), { statusCode: 503 }); } });
 const PROVIDER_DOWN = "I can't answer this right now because the answer service is not responding. Please try again in a few minutes.";
-test('E17 no line on a clarifying question or the provider-unavailable text', invalid('E17'), async () => {
+test('E17 no line on a clarifying question or the provider-unavailable text', async () => {
   const held = { K: [ended('2025-03-05')], L: [run] };
   const question = 'Does my policy cover robotic surgery?';
   const asked = await ask(home(held, { mode: 'cite', agent: clarifyAgent, env: { ...ENV, CHAT_CLARIFY_ENABLED: 'true' } }), question);
   same3(asked);
   assert.ok(asked.answer.card.clarifications, asked.text);
   noLine(asked);
-  const down = await ask(home(held, { mode: 'cite', agent: downAgent }), question);
+  traced(asked, ['K', 'L']);
+  const down = await ask(home(held, { mode: 'cite', agent: downAgent, linkedPacks: { 'hold-k': packOf('K', amb), 'hold-l': buildPack() } }), question);
   same3(down);
   assert.equal(down.text, PROVIDER_DOWN);
   noLine(down);
@@ -436,48 +430,7 @@ test('E30 a conflict counts only for its own policy', async () => {
   assertBase(row); noLine(row.now);
 });
 
-// X rows: the rules above on inputs that meet the preconditions, and the paths no E row reaches.
-const limitOf = id => fact('ambulance_limit', { amountMinor: Number(POLICIES[id].ambulance.replace(',', '')) * 100 });
-const X10 = ['Was ambulance covered under my expired policy?', 'What was the ambulance cover last year?'].map(question => base(`X10 ${question}`, home({ S: [ended('2025-03-05'), limitOf('S')], R: [run, limitOf('R')] }), question));
-const X11 = ['Mere pichle policy mein ambulance cover tha kya?', 'Was ambulance covered in 2025?'].map(question => base(`X11 ${question}`, home({ K: [ended('2025-03-05'), limitOf('K')], D: [run, limitOf('D')] }), question));
-test('X10 X11 history questions keep the ended policy and say it ended', async () => {
-  for (const [keys, id, amounts] of [[X10, 'S', /4,500|7,500/], [X11, 'K', /1,500|6,500/]]) for (const key of keys) {
-    const row = await pair(key);
-    assert.match(row.was.answer, amounts, key);
-    tail(row, [ENDED(POLICIES[id].name, '5 March 2025')]);
-    assert.ok(!row.now.shown.includes(NOT_USED), key);
-  }
-  const { twin, now } = await withTwin({ K: [ended('2025-03-05'), limitOf('K')], D: [run, limitOf('D')] }, ['D'], 'Is ambulance covered if we are told to shift hospitals?');
-  holds(twin, '6,500');
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Dhruvika Arogya')}`);
-});
-
-const X12_HELD = { M: [ended('2025-03-05'), limitOf('M')], R: [run, limitOf('R')], L: [ended('2024-11-18'), limitOf('L')] };
-const X12 = { a: base('X12 a', home(X12_HELD), 'Is ambulance covered under Morvane Health Plus?'), b: base('X12 b', home(X12_HELD), 'Is ambulance covered under Ravuna Protect?') };
-test('X12 a question naming one policy', async () => {
-  const a = await pair(X12.a);
-  assert.ok(a.was.answer.includes('2,500') && !/7,500|5,500/.test(a.was.answer), a.was.answer);
-  tail(a, [ENDED('Morvane Health Plus', '5 March 2025')]);
-  assert.ok(!a.now.shown.includes('Lumora'), a.now.text);
-  traced(a.now, ['M']);
-  const b = await pair(X12.b);
-  assert.ok(b.was.answer.includes('7,500') && !/2,500|5,500/.test(b.was.answer), b.was.answer);
-  assertBase(b); noLine(b.now);
-});
-
-test('X17 no line on a clarifying question or the provider-unavailable text', async () => {
-  const asked = await ask(home({ K: [ended('2025-03-05')], L: [run] }, { mode: 'cite', agent: clarifyAgent, env: { ...ENV, CHAT_CLARIFY_ENABLED: 'true' } }), 'Does my policy cover robotic surgery?');
-  same3(asked);
-  assert.ok(asked.answer.card.clarifications, asked.text);
-  noLine(asked);
-  traced(asked, ['K', 'L']);
-  const pack = buildPack();
-  const down = await ask(home({ K: [ended('2025-03-05')], L: [run] }, { mode: 'cite', agent: downAgent, linkedPacks: { 'hold-k': packOf('K', amb), 'hold-l': pack } }), 'Does my policy cover robotic surgery?');
-  same3(down);
-  assert.equal(down.text, PROVIDER_DOWN);
-  noLine(down);
-});
-
+// X rows: the paths no E row reaches.
 test('X31 the model is given the same letters the answer uses', async () => {
   const now = await ask(home({ U1: [ended('2025-03-05'), money(80_000_000)], U2: [run, money(90_000_000)], U3: [run, money(60_000_000)] }, { mode: 'cite' }), 'What is my sum insured and is ambulance covered?');
   same3(now);
@@ -514,9 +467,36 @@ test('X33 clauses of an ended policy filed in the same case are not quoted', asy
 
 test('X35 which questions keep ended policies: words, lists and years, each way', () => {
   const keeps = message => keepsEndedPolicies({ message, primaryKeys: ['ambulance_limit'] });
-  for (const message of ['Did my policy LAPSED cover this?', 'my last  year cover', 'purani policy', 'Which plans do we have?', 'How many policies do I have', 'show me all my policies', 'list our plans', 'cover in 1999?', 'cover in 2025, was it paid?', 'hours 2025', 'covered on 05.03.2025?']) assert.equal(keeps(message), true, message);
-  for (const message of ['Is it covered if told to stay?', 'Will it expire?', 'pasta', 'Rs 2000', 'Rs. 2000', 'INR 2000', '\u20b9 2000', '2000 rupees', '2000 lakh', '2000/-', '2000 crore', '2000.50 rupees', 'code 20255', '2100', 'which policy covers it?']) assert.equal(keeps(message), false, message);
+  for (const word of ['ended', 'expired', 'lapsed', 'last  year', 'last policy', 'end', 'ends', 'ending', 'expire', 'expires', 'expiry', 'expiring', 'khatam']) {
+    assert.equal(keeps(`Is it ${word.toUpperCase()} now?`), true, word);
+    assert.equal(keeps(`Is it x${word}x now?`), false, word);
+  }
+  for (const word of ['old', 'former', 'past', 'previous', 'earlier', 'pichla', 'pichle', 'pichli', 'purana', 'purane', 'purani']) {
+    for (const noun of ['policy', 'policies', 'plan', 'plans', 'cover', 'coverage', 'insurance', 'insurer', 'year', 'years', 'saal']) assert.equal(keeps(`my ${word} ${noun}`), true, `${word} ${noun}`);
+    assert.equal(keeps(`my ${word} family floater policy`), true, word);
+    assert.equal(keeps(`my ${word} one two three policy`), false, word);
+    assert.equal(keeps(`my ${word} surgery covered?`), false, word);
+    assert.equal(keeps(`policy for ${word} surgery`), false, word);
+  }
+  for (const message of ['What did my old policy pay for ambulance?', 'purani policy mein ambulance tha?', 'Mera policy kab khatam hoga?', 'When does my policy end?', 'Was ambulance covered earlier?', 'What was my old plan\'s limit?',
+    'Which plans do we have?', 'How many policies do I have', 'show me all my policies', 'list our plans', 'cover in 1999?', 'cover in 2025, was it paid?', 'hours 2025', 'covered on 05.03.2025?']) assert.equal(keeps(message), true, message);
+  for (const message of ['Is my 65 year old mother covered for cataract?', 'Is my 65-year-old mother\'s cover enough?', '65 years old plan holder', '70 yr old policy holder', '70 yrs old policy holder', '6 month old cover', '18 months old insurance',
+    'Will my mother\'s cataract be covered, she is 65 years old, under this plan?', 'Is my past illness covered?', 'Is my previous surgery covered?', 'Was the earlier surgery covered?', 'Is it covered if told to stay?', 'weekend cover',
+    'pasta', 'Rs 2000', 'Rs. 2000', 'INR 2000', '\u20b9 2000', '2000 rupees', '2000 lakh', '2000/-', '2000 crore', '2000.50 rupees', 'code 20255', '2100', 'which policy covers it?']) assert.equal(keeps(message), false, message);
   for (const key of ['renewal_date', 'end_date', 'policy_period', 'start_date', 'issue_date']) assert.equal(keepsEndedPolicies({ message: 'x', primaryKeys: [key] }), true, key);
+});
+
+// The compare rule knows real insurer names only, so these two synthetic plans are filed under two listed insurers.
+const underInsurer = (id, insurerName) => { const pack = packOf(id, mat); return { ...pack, product: { ...pack.product, insurerName } }; };
+const X39 = ['off', 'cite'].map(mode => base(`X39 ${mode}`, home({ K: [ended('2025-03-05')], M: [run] },
+  { mode, linkedPacks: { 'hold-k': underInsurer('K', 'HDFC ERGO'), 'hold-m': underInsurer('M', 'Star Health') } }), 'Compare Star Health and HDFC ERGO maternity cover for me.'));
+test('X39 a compare naming an ended policy keeps it and says it ended', async () => {
+  for (const key of X39) {
+    const row = await pair(key);
+    tail(row, [ENDED('Karvi Shield Plus', '5 March 2025')]);
+    assert.ok(!row.now.shown.includes(NOT_USED), key);
+    traced(row.now, ['K', 'M']);
+  }
 });
 
 test('X36 an unreadable end day never marks a policy as ended', () => {
