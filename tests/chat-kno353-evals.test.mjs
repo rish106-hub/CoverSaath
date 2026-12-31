@@ -87,6 +87,13 @@ async function pair(key) {
   same3(now, key);
   return { key, now, was: BASE[key] };
 }
+// The captured answer with the policy's name in front of the answer and the headline, and nothing else changed.
+const assertNamed = ({ key, now, was }, tag) => {
+  const headline = `${tag}: ${was.card.headline}`;
+  const shown = now.answer.card.headline;
+  assert.ok(shown === headline || (shown.endsWith('...') && headline.startsWith(shown.slice(0, -3))), `${key}: ${shown}`);
+  assert.deepEqual(keptOf(now), { ...was, answer: `${tag}: ${was.answer}`, card: { ...was.card, headline: shown, answer: `${tag}: ${was.card.answer}` } }, key);
+};
 const assertBase = ({ key, now, was }) => assert.deepEqual(keptOf(now), was, key);
 
 const LEFT = (tag, date, running) => `${tag} is not used in this answer: the document I read says it ended on ${date}. If you renewed it, add the new policy document. This answer is about ${running}.`;
@@ -126,7 +133,7 @@ async function withTwin(held, running, question, options = {}) {
 test('E1 an ended policy is left out of the answer and named after it', async () => {
   const { twin, now } = await withTwin({ K: [ended('2025-03-05')], M: [run] }, ['M'], AMB);
   holds(twin, '2,500');
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Morvane Health Plus')}`);
+  assert.equal(now.text, `Morvane Health Plus: ${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Morvane Health Plus')}`);
   without(now, ['1,500']);
   traced(now, ['K', 'M']);
 });
@@ -136,7 +143,7 @@ test('E2 nothing of an ended policy is sent to the model', async () => {
   assert.ok(now.calls > 0);
   assert.deepEqual(now.sent, twin.sent);
   for (const part of ['Karvi Shield Plus', 'Quorel', '11,000', '5,00,000', '50000000']) assert.ok(!now.sent.join('\n').includes(part), part);
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Morvane Health Plus')}`);
+  assert.equal(now.text, `Morvane Health Plus: ${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Morvane Health Plus')}`);
   traced(now, ['K']);
 });
 
@@ -151,7 +158,7 @@ test('E3 one ended policy of three, known by its end date only', async () => {
 test('E4 an unnamed ended policy keeps its letter', async () => {
   const { twin, now } = await withTwin({ U1: [ended('2025-03-05'), money(80_000_000)], U2: [run, money(90_000_000)] }, ['U2'], SUM);
   holds(twin, '9,00,000');
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Policy A', '5 March 2025', 'Policy B')}`);
+  assert.equal(now.text, `Policy B: ${twin.text}\n\n${LEFT('Policy A', '5 March 2025', 'Policy B')}`);
   without(now, ['8,00,000']);
 });
 
@@ -173,13 +180,13 @@ const E6 = [
 test('E6 a policy ending today is running, one that ended yesterday is not', async () => {
   for (const key of E6) { const row = await pair(key); assertBase(row); noLine(row.now, key); }
   const { twin, now } = await withTwin({ K: [endDate('2026-12-30'), ended('2026-12-30')], S: [run] }, ['S'], AMB, { clock: '2026-12-31T00:00:00Z' });
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '30 December 2026', 'Selvane Family Cover')}`);
+  assert.equal(now.text, `Selvane Family Cover: ${twin.text}\n\n${LEFT('Karvi Shield Plus', '30 December 2026', 'Selvane Family Cover')}`);
 });
 
 test('E7 a Hinglish question', async () => {
   const { twin, now } = await withTwin({ M: [ended('2025-03-05')], L: [run] }, ['L'], 'Kya ambulance cover hai?');
   holds(twin, '5,500');
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Morvane Health Plus', '5 March 2025', 'Lumora Secure')}`);
+  assert.equal(now.text, `Lumora Secure: ${twin.text}\n\n${LEFT('Morvane Health Plus', '5 March 2025', 'Lumora Secure')}`);
   without(now, ['2,500']);
 });
 
@@ -245,7 +252,7 @@ test('E11 history by a Hinglish word or a year, whole words only', async () => {
   }
   const { twin, now } = await withTwin(E11_HELD, ['D'], 'Is ambulance covered if we are told to shift hospitals?');
   holds(twin, '6,500');
-  assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Dhruvika Arogya')}`);
+  assert.equal(now.text, `Dhruvika Arogya: ${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Dhruvika Arogya')}`);
 });
 
 const E12_HELD = { M: [ended('2025-03-05'), limitOf('M')], R: [run, limitOf('R')], L: [ended('2024-11-18'), limitOf('L')] };
@@ -256,12 +263,12 @@ const E12 = {
 test('E12 a question naming one policy', async () => {
   const a = await pair(E12.a);
   assert.ok(a.was.answer.includes('2,500') && !/7,500|5,500/.test(a.was.answer), a.was.answer);
-  tail(a, [ENDED('Morvane Health Plus', '5 March 2025')]);
+  tail({ ...a, was: { ...a.was, answer: `Morvane Health Plus: ${a.was.answer}` } }, [ENDED('Morvane Health Plus', '5 March 2025')]);
   assert.ok(!a.now.shown.includes('Lumora'), a.now.text);
   traced(a.now, ['M']);
   const b = await pair(E12.b);
   assert.ok(b.was.answer.includes('7,500') && !/2,500|5,500/.test(b.was.answer), b.was.answer);
-  assertBase(b); noLine(b.now);
+  assertNamed(b, 'Ravuna Protect'); noLine(b.now);
 });
 
 const E13_HELD = { R: [ended('2025-03-05')], L: [run] };
@@ -428,8 +435,8 @@ test('E25 the switch off, or one policy, is unchanged', async () => {
 });
 
 const E26 = ['off', 'cite'].flatMap(mode => [AMB, SUM, 'When does my policy end?'].map(question => base(`E26 ${mode} ${question}`, home({ N: [run, sumOf('N')], D: [run, sumOf('D')] }, { mode }), question)));
-test('E26 two running policies with both values are unchanged', async () => {
-  for (const key of E26) { const row = await pair(key); assertBase(row); noLine(row.now, key); }
+test('E26 two running policies with both values are unchanged, but a model answer from one of them names it', async () => {
+  for (const key of E26) { const row = await pair(key); if (key === `E26 cite ${AMB}`) assertNamed(row, 'Nirmaya Delta Care'); else assertBase(row); noLine(row.now, key); }
 });
 
 const E27 = ['off', 'cite'].flatMap(mode => [AMB, SUM].flatMap(question => [['a', { pinnedHoldingId: 'hold-m' }], ['b', { mayReadFacts: false }]]
@@ -871,7 +878,7 @@ test('X52 the bonus row of the running policy is found beside an ended policy in
   // In rank order: only three hits come back, so the other documents of the case would push the running policy's row out.
   const clauseTexts = { 'doc_hold-k': 'Cumulative Bonus: Covered', doc_b: 'Cumulative bonus is described here.', doc_c: 'Cumulative bonus is described there.', 'doc_hold-m': 'Cumulative Bonus: Not Covered' };
   const now = await askPorts({ held: { K: [ended('2025-03-05')], M: [run] }, question: 'Is cumulative bonus covered?', siblings: ['doc_b', 'doc_c', 'doc_hold-k', 'doc_hold-m'], clauseTexts, reply: () => said('x', []) });
-  assert.match(now.text, /^No\b/, now.text);
+  assert.match(now.text, /^Morvane Health Plus: No\b/, now.text);
 });
 
 test('X53 the person\'s own words count when the router drops them', async () => {
@@ -1160,13 +1167,14 @@ test('R14 values come first, then each policy\'s own clause by name, and the car
     assert.ok(now.answer.card.sources.some(source => source.holdingId === holdingId(id) && source.quote.includes(part)), `"${part}" is not on the card: ${JSON.stringify(now.answer.card.sources)}`);
   }
 });
-test('R14 an own clause for one policy only: the wording quotes stand', async () => {
+test('R14 an own clause for one policy only: the other policy speaks from its wording', async () => {
   const clauseTexts = { 'doc_hold-r': 'The sum insured for hospitalisation is printed only in my own schedule note.' };
   const wording = id => `The sum insured for hospitalisation is restored once in a policy year under ${POLICIES[id].name} rules.`;
   const now = await askPorts({ held: GAP_HELD, question: 'What is my sum insured for hospitalisation?', siblings: ['doc_hold-m', 'doc_hold-r'], clauseTexts, wording, reply: unsure });
   onlyOn(now, 'R', '4,00,000');
-  for (const id of ['R', 'M']) holds(now, `under ${POLICIES[id].name} rules`);
-  without(now, ['own schedule note']);
+  assert.ok(linesNaming(now, 'R').some(line => line.includes('own schedule note')), now.text);
+  assert.ok(linesNaming(now, 'M').some(line => line.includes(`under ${POLICIES.M.name} rules`)), now.text);
+  without(now, [`under ${POLICIES.R.name} rules`]);
 });
 
 const r15 = extra => askPorts({ held: KM, question: R4_ASK, siblings: ['doc_hold-k', 'doc_hold-m'], clauseTexts: { 'doc_hold-m': mat('M') }, reply: unsure, ...extra });
