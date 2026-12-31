@@ -55,14 +55,16 @@ const COMPARE_SHAPES = [
 
 
 // WHY only for one-word names: "day care" or "home care" in a question is the treatment, not the plan called Day, Home or Care.
-const EVERYDAY_PHRASES = /\b(?:day|home|health|intensive|critical|medical|nursing|palliative) care\b|\blife (?:support|saving|threatening)\b|\bend of life\b/gu;
+const EVERYDAY_PHRASES = /\b(?:day|home|health|intensive|critical|medical|nursing|palliative) care\b|\blife (?:support|saving|threatening)\b|\bend of life\b|\bcover(?:ed|age)? for life\b/gu;
+const withoutEverydayPhrases = question => question.replace(EVERYDAY_PHRASES, ' ').replace(/\s+/g, ' ').trim();
 
-export function namedHolding({ message, holdingIds, names }) {
+/** `skipEveryday` (KNO-353): the household has an ended policy, so an everyday phrase must not narrow the question to one plan. */
+export function namedHolding({ message, holdingIds, names, skipEveryday = false }) {
   if (holdingIds.length < 2) return null;
   const question = normalise(message);
   if (COMPARE_CUE.test(question) || CANCELLING_CUES.some(cue => holdsPhrase(question, cue))) return null;
 
-  const plain = question.replace(EVERYDAY_PHRASES, ' ').replace(/\s+/g, ' ').trim();
+  const plain = skipEveryday ? withoutEverydayPhrases(question) : question;
   const hits = new Set(holdingIds.filter((id) => {
     const name = names.get(id)?.productName;
     return holdsPhrase(isOneWordName(name) ? plain : question, normalisedName(name));
@@ -84,8 +86,9 @@ const OWNER_WORD = '(?:my|our|your|the|this|that|in|under|old|mera|meri|mere)';
 const LEAD_WORD = '(?:my|our|the|mera|meri|mere|is|are|was|what|whats|does|did|and|or|aur|ya|kya|show|tell me)';
 const TERM_WORD = '(?:sum insured|premium|cover|coverage|limit|period|wait|amount|value|rent|co pay|copay|bonus|benefits|terms|details)';
 const NAME_ENDS = '(?= (?:for|or|and|hai|mein|me|what|is)\\b| *$)';
+const escaped = name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const oneWordNameUse = (product, flags) => {
-  const name = product.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = escaped(product);
   return new RegExp([
     `(?:^|\\b${OWNER_WORD} )${name} (?=(?:policy|plan)\\b)`,
     `(?:^|\\b${LEAD_WORD} )${name} (?:s|ka|ki|ke) (?=\\p{L})`,
@@ -94,7 +97,7 @@ const oneWordNameUse = (product, flags) => {
     `\\b(?:covered|cover|included|insured|paid|payable|available|limit|premium|there) (?:in|under) ${name}${NAME_ENDS}`,
   ].join('|'), flags);
 };
-const namesProduct = (question, product) => (isOneWordName(product) ? oneWordNameUse(product, 'u').test(question) : holdsPhrase(question, product));
+const namesProduct = (question, product) => (isOneWordName(product) ? oneWordNameUse(product, 'u').test(withoutEverydayPhrases(question)) : holdsPhrase(question, product));
 
 /**
  * The `candidates` a text names by product or insurer (KNO-353). WHY a name that also fits one of `others` does not count: after a renewal
@@ -207,6 +210,11 @@ const COMPARE_WORDS = /\b(?:compare|compared|comparing|comparison|versus|vs|diff
 export function withoutPolicyNames({ text, holdingIds, names }) {
   const plans = holdingIds.map(id => ({ product: normalisedName(names.get(id)?.productName), insurer: normalisedName(names.get(id)?.insurerName) }));
   let left = normalise(text);
+  // "in Care and Shield": once one one-word name is meant as a plan, the held names joined to it are too.
+  const oneWord = plans.map(plan => plan.product).filter(isOneWordName);
+  const meant = oneWord.filter(product => namesProduct(left, product));
+  const anyName = `(?:${oneWord.map(escaped).join('|')})`;
+  if (meant.length > 0) left = left.replace(new RegExp(`(?<![\\p{L}\\p{N}])${anyName}(?: (?:and|or|aur|ya) ${anyName})+(?: (?:s|ka|ki|ke))?(?![\\p{L}\\p{N}])`, 'gu'), hit => (hit.split(' ').some(word => meant.includes(word)) ? ' ' : hit));
   for (const product of plans.map(plan => plan.product).filter(Boolean).sort((a, b) => b.length - a.length)) {
     if (isOneWordName(product)) left = left.replace(oneWordNameUse(product, 'gu'), (hit) => { const before = hit.slice(0, hit.lastIndexOf(product)); return new RegExp(`^${OWNER_WORD} $`).test(before) ? ' ' : `${before} `; });
     else left = ` ${left} `.split(` ${product} `).join(' ').trim();

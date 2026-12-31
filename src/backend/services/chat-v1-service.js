@@ -1844,7 +1844,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const running = gathered.holdingIds.filter(id => !ended.has(id));
               endedIds = new Set(ended.keys());
               allTags = await planTagsOfTurn({ householdId, context: gathered });
-              let named = namedHolding({ message: declineAsked, holdingIds: gathered.holdingIds, names: planNames });
+              let named = namedHolding({ message: declineAsked, holdingIds: gathered.holdingIds, names: planNames, skipEveryday: ended.size > 0 });
               // WHY: an ended plan called "Care" must not take a "day care" question away from the running policy.
               if (ended.has(named) && running.length > 0 && isOneWordName(planNames.get(named)?.productName) && holdingsNamedApart({ text: declineAsked, candidates: [named], others: [], names: planNames }).length === 0) named = null;
               if (named) {
