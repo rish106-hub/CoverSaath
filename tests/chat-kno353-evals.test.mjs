@@ -1294,8 +1294,8 @@ for (const [question, kept, end] of YEAR_ROWS) test(`P year keep=${kept} "${ques
 });
 
 const CARE_NAMES = new Map([['e', { productName: 'Care', insurerName: 'Care Health' }], ['r', { productName: 'Morvane Health Plus', insurerName: 'Vantrel Assurance' }]]);
-const NAMING = ['Is day care covered under my Care policy?', 'my care plan', 'Care policy cover', 'Your Care policy covers it.', 'Is it in Care Health?', 'meri care policy'];
-const NOT_NAMING = ['Is day care treatment covered?', 'Is intensive care covered?', 'home care', 'the care at home', 'my health care policy', 'critical care plan', 'day care plan', 'Care given in a day centre', 'Is it covered under Care?'];
+const NAMING = ['Is day care covered under my Care policy?', 'my care plan', 'Care policy cover', 'Your Care policy covers it.', 'Is it in Care Health?', 'meri care policy', 'Is it covered under Care?'];
+const NOT_NAMING = ['Is day care treatment covered?', 'Is intensive care covered?', 'home care', 'the care at home', 'my health care policy', 'critical care plan', 'day care plan', 'Care given in a day centre'];
 for (const [texts, expected] of [[NAMING, ['e']], [NOT_NAMING, []]]) {
   for (const text of texts) test(`P names=${expected.length > 0} "${text}"`, () => assert.deepEqual(holdingsNamedApart({ text, candidates: ['e'], others: ['r'], names: CARE_NAMES }), expected));
 }

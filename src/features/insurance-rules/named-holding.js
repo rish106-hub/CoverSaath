@@ -71,9 +71,22 @@ export function namedHolding({ message, holdingIds, names }) {
 
 /** True for a plan name of one word: "Care" and "Shield" are also everyday words. */
 export const isOneWordName = value => normalisedName(value) !== '' && !normalisedName(value).includes(' ');
-// Such a name counts only as "my Care policy". A miss is safe: the ended policy is left out and the answer says so.
+// Such a name counts only in these closed forms: "my Care policy", "Care's sum insured", "the sum insured of Care", "under Care", "Care ka premium".
+// Every form fixes the word before the name or what follows it, so "day care", "end of life" and "the care at home" name no plan. A miss is safe: the answer names the policy it used.
 const OWNER_WORD = '(?:my|our|your|the|this|that|in|under|old|mera|meri|mere)';
-const oneWordNameUse = (product, flags) => new RegExp(`(?:^|\\b${OWNER_WORD} )${product.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (?=(?:policy|plan)\\b)`, flags);
+const LEAD_WORD = '(?:my|our|the|mera|meri|mere|is|are|was|what|whats|does|did|and|or|aur|ya|kya|show|tell me)';
+const TERM_WORD = '(?:sum insured|premium|cover|coverage|limit|period|wait|amount|value|rent|co pay|copay|bonus|benefits|terms|details)';
+const NAME_ENDS = '(?= (?:for|or|and|hai|mein|me|what|is)\\b| *$)';
+const oneWordNameUse = (product, flags) => {
+  const name = product.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp([
+    `(?:^|\\b${OWNER_WORD} )${name} (?=(?:policy|plan)\\b)`,
+    `(?:^|\\b${LEAD_WORD} )${name} (?:s|ka|ki|ke) (?=\\p{L})`,
+    `^${name} (?=${TERM_WORD}\\b)`,
+    `\\b${TERM_WORD} (?:of|in|under|for) ${name}${NAME_ENDS}`,
+    `\\b(?:covered|cover|included|insured|paid|payable|available|limit|premium|there) (?:in|under) ${name}${NAME_ENDS}`,
+  ].join('|'), flags);
+};
 const namesProduct = (question, product) => (isOneWordName(product) ? oneWordNameUse(product, 'u').test(question) : holdsPhrase(question, product));
 
 /**
@@ -188,7 +201,7 @@ export function withoutPolicyNames({ text, holdingIds, names }) {
   const plans = holdingIds.map(id => ({ product: normalisedName(names.get(id)?.productName), insurer: normalisedName(names.get(id)?.insurerName) }));
   let left = normalise(text);
   for (const product of plans.map(plan => plan.product).filter(Boolean).sort((a, b) => b.length - a.length)) {
-    if (isOneWordName(product)) left = left.replace(oneWordNameUse(product, 'gu'), ' ');
+    if (isOneWordName(product)) left = left.replace(oneWordNameUse(product, 'gu'), (hit) => { const before = hit.slice(0, hit.lastIndexOf(product)); return new RegExp(`^${OWNER_WORD} $`).test(before) ? ' ' : `${before} `; });
     else left = ` ${left} `.split(` ${product} `).join(' ').trim();
   }
   for (const { insurer } of plans.filter(plan => plan.insurer !== '')) {
