@@ -1,6 +1,5 @@
-// KNO-353: the acceptance rows E1 to E30 for a household whose policies include one that has ended (P4) or one whose sum insured or premium was not read (P5).
-// Rows marked "= BASE" compare with tests/fixtures/kno353-base.json, captured from the code before the change (commit 37716ad4), so they prove what must not
-// change. Row E28 is the unchanged tests/chat-multi-policy-a8-citation.test.mjs. Synthetic policies, offline ports and local stubs only.
+// KNO-353 acceptance rows for an ended policy (P4) and an unread sum insured or premium (P5). Synthetic policies, offline ports, local stubs only.
+// "= BASE" rows compare with answers captured at 37716ad4, before the change. Row E28 is tests/chat-multi-policy-a8-citation.test.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';

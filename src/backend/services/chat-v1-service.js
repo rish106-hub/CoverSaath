@@ -248,11 +248,10 @@ export const CLARIFY_BUDGET_MS = 6000;
 // dep-contact: the insurer contact lookup of a Depends answer (holding, insurer, cached contacts) gets this long; past it the answer goes out without the card.
 export const DEPENDS_CONTACT_BUDGET_MS = 1500;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
-// KNO-353: values only the person's schedule holds. A policy wording never prints them, so searching it or asking the model cannot fill a missing one.
+// KNO-353: a policy wording never prints these, so no search or model call can fill a missing one.
 const SCHEDULE_ONLY_KEYS = Object.freeze(['sum_insured', 'premium_total']);
-// The turn's context for some of the holdings: the one a question names (#844), or the running ones (KNO-353). Only their facts, conflicts and
-// documents. Items with no holding are household-wide and stay. `awaiting` is decided for these holdings alone: another policy still waiting for
-// confirmation must not put the confirm-your-plan text on a question about them. `wanted`: one holding id or a list.
+// The turn's context for one named holding (#844) or a list of running ones (KNO-353); items with no holding are household-wide and stay.
+// `awaiting` is theirs alone: another policy waiting for confirmation must not put the confirm-your-plan text on a question about them.
 export function narrowContext(context, wanted, awaitingRows) {
   const holdingIds = [wanted].flat();
   const ofHolding = item => holdingIds.includes(item.holdingId) || item.holdingId == null;
@@ -882,7 +881,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
 
   // Wording of the case: the holding's own document (the schedule) and every other active document of the same household case (the T&C
-  // wording uploaded beside it), except `leftOutDocumentIds` (an ended policy's documents filed in the same case). Household and case scoped; ranked in code (clause-repository.js), no provider involved. Hits carry their own document id.
+  // wording uploaded beside it), except `leftOutDocumentIds`: an ended policy can be filed in the same case. Household and case scoped; ranked in code (clause-repository.js), no provider involved. Hits carry their own document id.
   async function keywordClauses({ householdId, documents, message, leftOutDocumentIds = [] }) {
     if (!clauses) return [];
     const found = [];
@@ -1145,8 +1144,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     }
     // #263: with two or more linked policies in an owner's household-wide turn, each slot label names the policy it came from. The name is the public
     // catalogue name of the holding's insurer pack, else a neutral letter label: the sealed or typed plan name is never read here. A non-owner turn and a
-    // single holding get no tag, so their prompt is unchanged. A failed name read leaves every holding with its neutral label. The caller passes the turn's
-    // own tags, so the model and the answer use the same letters when an ended policy is left out (KNO-353).
+    // single holding get no tag, so their prompt is unchanged. A failed name read leaves every holding with its neutral label. The tags are the
+    // turn's own, so the model and the answer use the same letters.
     const tagOf = ({ fact = null, passage = null } = {}) => planTagSuffix(holdingTags, slotHoldingIds({ fact, passage, documents: context.documents }));
     const aliasToFact = new Map();
     // T3.7b: the printed text, document and page behind each slot, so a model evidence span can become a display quote (evidence-span.js).
@@ -1790,8 +1789,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let context = gathered;
             let narrowed = false;
             let planNames = new Map();
-            // KNO-353: ended policies are left out of a question about current cover, or kept and named as ended. `leftOut` is not `narrowed`: two or more
-            // running policies may remain, so the checks that a model answer names its policies still apply.
+            // KNO-353: `leftOut` is not `narrowed`: several running policies may remain, so a model answer must still name its policies.
             let leftOut = false;
             let leftOutDocumentIds = [];
             let allTags = new Map();
@@ -1804,12 +1802,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 narrowed = true;
               }
               const ended = endedPolicies({ holdingIds: gathered.holdingIds, facts: gathered.facts, conflicts: gathered.conflicts, todayIso: clock().toISOString().slice(0, 10) });
-              // WHY not with a memory answer (member, memory, claim route) or an identity question: those read every policy and get no line.
+              // WHY not with a memory answer or an identity question: those read every policy and get no line.
               if (ended.size > 0 && memoryAnswer === null && !isIdentityQuestion(declineAsked)) {
                 allTags = await planTagsOfTurn({ householdId, context: gathered });
                 const running = gathered.holdingIds.filter(id => !ended.has(id));
+                // WHY a compare of held policies keeps both: with one left out it would be declined as another insurer's.
+                const comparesHeld = [declineAsked, declineMessage].some(text => heldCompareText({ message: text, names: planNames }) !== null);
                 // WHY the person's own words too: the router's rewrite can drop "expired" or "pichla".
-                leftOut = !narrowed && running.length > 0 && ![declineMessage, asked].some(text => keepsEndedPolicies({ message: text, primaryKeys }));
+                leftOut = !narrowed && running.length > 0 && !comparesHeld && ![declineMessage, asked].some(text => keepsEndedPolicies({ message: text, primaryKeys }));
                 if (leftOut) {
                   context = narrowContext(gathered, running, await holdingsAwaitingConfirmation(householdId));
                   leftOutDocumentIds = gathered.documents.map(item => item.documentId).filter(id => !context.documents.some(item => item.documentId === id));
@@ -1932,7 +1932,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // #679: coverage is keyed by (holding, topic). In an owner's household-wide turn over two or more holdings, a topic is covered only when every
             // holding holds it (a fact with no holding counts for every holding), so a fact of one policy never stands in for another. One holding:
             // the union key set, exactly as before.
-            // KNO-353: with an ended policy left out the tags still come from the whole household, so "Policy B" stays "Policy B"; one running policy needs none.
+            // KNO-353: the tags come from the whole household, so "Policy B" stays "Policy B"; one running policy needs none.
             const holdingTags = !leftOut ? await planTagsOfTurn({ householdId, context })
               : new Map(context.holdingIds.length >= 2 ? [...allTags].filter(([id]) => context.holdingIds.includes(id)) : []);
             const perHolding = holdingTags.size >= 2;
@@ -1972,7 +1972,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const leftover = residualTerms(asked, coveredTexts).filter(term => !GENERIC_CONDITION_NOUN.test(term));
             const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
             // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
-            // KNO-353: one policy holds the asked sum insured or premium and another does not. The per-policy code answer says so; no search or model call replaces it.
+            // KNO-353: the per-policy code answer says which policy's value was not read; no search or model call may replace it.
             const scheduleGap = multiPolicyOn() && perHolding && !narrowed && !beyondFacts && intent !== 'procedure_planning' && answersTopic && primaryKeys.every(key => SCHEDULE_ONLY_KEYS.includes(key));
             const codeFullyAnswers = scheduleGap || (answersAllTopics && !beyondFacts);
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
@@ -2870,12 +2870,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // A turn past its deadline (or whose client was told it timed out) is never stored: no partial answer, a retry is a clean turn.
             if (signal.aborted) throw coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504);
             text = scrubMemberPlaceholders(text);
-            // KNO-353: the lines about ended policies are code text added after the guard, to the answer and the card alike. `holdingLines` holds every decline,
-            // memory, member, identity and chat-history reply; those, a clarifying question and the provider-unavailable text get no line.
+            // KNO-353: code text added after the guard, to answer and card alike. `holdingLines` is every decline, memory, identity or chat-history reply.
             const notesOwed = endedNotes.length > 0 && holdingLines.length === 0 && !guarded?.card?.clarifications && !providerUnavailable;
             const withCodeLines = value => `${privacyLine !== null ? `${privacyLine}\n\n` : ''}${value}${notesOwed ? `\n\n${endedNotes.join('\n')}` : ''}`;
             text = withCodeLines(text);
-            // WHY every policy, line or not: deleting any policy a stored turn names must remove the turn, and a decline keeps the trace it always had.
+            // WHY every policy, line or not: deleting any policy must still remove the turn, as it did before.
             const answerHoldingIds = leftOut ? gathered.holdingIds : context.holdingIds;
             // R3 S7: the stored question and answer hold the person's own words and a member's name; member erasure finds a turn by its `member:<id>` trace id,
             // so every member the question named or the answer was about is listed, whichever path answered.

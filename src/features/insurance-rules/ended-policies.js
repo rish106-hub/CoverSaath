@@ -1,12 +1,14 @@
-// Decides which of a household's policies have ended, which questions keep them in the answer, and the sentence that says so (KNO-353). It exists so a
-// household-wide chat answer never presents an ended policy as current cover. Pure: no storage, no model, no clock; the caller passes today's day.
-// An end day that is missing, impossible, disputed or read two ways is unknown, and an unknown policy counts as running.
+// Which policies have ended, which questions keep them, and the sentence that says so (KNO-353), so an ended policy is never shown as current cover.
+// Pure; the caller passes today. An end day that is missing, impossible, disputed or read two ways is unknown and counts as running.
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
 const END_DAY_KEYS = Object.freeze(['end_date', 'policy_period']);
 const HISTORY_KEYS = Object.freeze(['renewal_date', 'end_date', 'policy_period', 'start_date', 'issue_date']);
-const HISTORY_WORDS = /\b(?:ended|expired|lapsed|previous|earlier|old|former|past|last\s+year|last\s+policy|pichla|pichle|pichli|purana|purane|purani)\b/;
+const END_WORDS = /\b(?:end|ends|ending|ended|expire|expires|expired|expiring|expiry|lapsed|khatam|last\s+year|last\s+policy)\b/;
+// WHY a noun within three words: "past illness" and "65 year old mother" are about a person, "my old policy" is about a policy.
+const PAST_POLICY = /(?<!\b(?:years?|yrs?|months?)[\s-]+)\b(?:old|former|past|previous|earlier|pichl[aei]|puran[aei])(?:[^\p{L}\p{M}\p{N}'\u2019]+[\p{L}\p{M}\p{N}'\u2019]+){0,2}[^\p{L}\p{M}\p{N}'\u2019]+(?:policy|policies|plans?|cover|coverage|insurance|insurer|years?|saal)\b/u;
+const EARLIER_LAST = /\bearlier[^\p{L}\p{N}]*$/u;
 const LIST_QUESTION = /\b(?:which|what|how\s+many)\s+(?:policy|policies|plan|plans)\s+(?:do|did)\s+(?:i|we)\s+have\b|\b(?:list|show)\s+(?:me\s+)?(?:all\s+)?(?:my|our)\s+(?:policies|plans)\b/;
 // WHY the checks around it: "20255" and "2025.50" are not years; "05.03.2025" holds one.
 const YEAR = /(?<!\d)(?:199\d|20\d{2})(?!\d)(?![.,]\d)/g;
@@ -43,7 +45,7 @@ const namesAYear = text => [...text.matchAll(YEAR)].some(hit => !MONEY_BEFORE.te
 export function keepsEndedPolicies({ message, primaryKeys }) {
   if (primaryKeys.some(key => HISTORY_KEYS.includes(key))) return true;
   const text = String(message ?? '').normalize('NFKC').toLowerCase();
-  return HISTORY_WORDS.test(text) || LIST_QUESTION.test(text) || namesAYear(text);
+  return END_WORDS.test(text) || PAST_POLICY.test(text) || EARLIER_LAST.test(text) || LIST_QUESTION.test(text) || namesAYear(text);
 }
 
 /** FOR LEGAL REVIEW: the line for an ended policy the answer does not use. `runningTags`: the policies it is about. */
