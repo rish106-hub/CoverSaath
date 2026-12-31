@@ -2,7 +2,7 @@
 // the rest of the answer with it. Synthetic policies, offline ports, local stubs only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, family, holdingId, home, limitOf, mat, run, said, sumOf } from './helpers/kno353.mjs';
+import { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, family, holdingId, home, limitOf, lineIn, run, said, sumOf } from './helpers/kno353.mjs';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { sealPrefix } from '../src/features/insurance-rules/policy-seal.js';
 import { holdingsNamedApart, withoutPolicyNames } from '../src/features/insurance-rules/named-holding.js';
@@ -102,6 +102,18 @@ test('a second part that is no topic of its own is answered too', async () => {
   const wording = () => 'Robotic surgery is covered up to Rs 45,600 in a year.';
   const r = await ask(home({ P: [K0, sumOf('P')], F: [run] }, { mode: 'cite', wording }), 'What is my sum insured and is robotic surgery covered?');
   assert.equal(r.answer.answer_source, 'model', r.text); has(r, '45,600'); has(r, `${F}: I have not read the sum insured for this policy yet.`);
+});
+test('a question for the missing value of a named plan is no second question: no answer model, and no amount from its wording', async () => {
+  const wording = () => 'Sum insured options under this plan are Rs 5,00,000 and Rs 10,00,000.';
+  for (const P0 of [run, K0]) for (const question of ['What is the sum insured of Tarang Family?', 'Tarang Family ka sum insured kitna hai?']) {
+    const r = await askPorts({ held: { P: [P0, sumOf('P')], F: [run] }, question, wording, reply: (i, task) => (task === 'chat_answer' ? said('It is Rs 5,00,000.', [lineIn(i, '5,00,000')]) : {}) });
+    assert.ok(!r.inputs.some(item => item.task === 'chat_answer'), question); assert.ok(r.text.startsWith(`${F}: I have not read the sum insured for this policy yet.`), r.text);
+  }
+});
+test('an earlier answer about another running policy does not fill the missing value', async () => {
+  const history = [{ id: 'u0', role: 'user', text: `What is the sum insured of ${P}?` }, { id: 't0', role: 'assistant', text: 'Sum insured: INR 5,00,000 (from your policy schedule).' }];
+  const r = await askPorts({ held: { P: [run, sumOf('P')], F: [run] }, history, traces: { t0: ['hold-p'] }, wording: amb, question: 'What is the sum insured of Tarang Family and is ambulance covered?', reply: (i, task) => (task === 'chat_answer' ? said('The sum insured is Rs 5,00,000. Ambulance is up to Rs 2,900.', [lineIn(i, '2,900')]) : {}) });
+  assert.equal(r.answer.model_status, 'numbers_unverified'); lacks(r, '5,00,000'); has(r, '2,900'); has(r, `${F}: I have not read the sum insured for this policy yet.`);
 });
 test('the model found nothing: an own clause is not shown without a source', async () => {
   const r = await askPorts({ held: { P: [K0, sumOf('P')], F: [run] }, question: 'What is my sum insured and is ambulance covered?', siblings: ['doc_hold-f'], clauseTexts: { 'doc_hold-f': amb('F') }, wording: amb, reply: unsure });

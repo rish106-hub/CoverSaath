@@ -2055,9 +2055,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const leftover = residualTerms(asked, coveredTexts).filter(term => !GENERIC_CONDITION_NOUN.test(term));
             const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
             const valueQuestion = gapKeys.length > 0 && holdingLines.length === 0 && VALUE_QUESTION.test(normalise(message));
+            const scopeWords = new Set([...HOUSEHOLD_WORDS, ...[...holdingTags.values()].flatMap(contentTerms)]);
+            const askedMore = beyondFacts && leftover.some(term => !scopeWords.has(term));
             // With one policy in scope no other value can stand in, so the rest of the question still gets its answer and the missing value is said beside it.
             const asksOtherTopic = topicGroups.some(group => !group.keys.some(key => SCHEDULE_ONLY_KEYS.includes(key)));
-            const gapBesideMore = gapKeys.length > 0 && !perHolding && (beyondFacts || asksOtherTopic) && !valueQuestion;
+            const gapBesideMore = gapKeys.length > 0 && !perHolding && (askedMore || asksOtherTopic) && !valueQuestion;
             // Only code answers when one policy's term could stand for another's: an ended policy beside another, the wait of an ended policy, or a sum insured or premium that one of them lacks.
             // A bill question with an ended policy left out keeps each policy's sum insured line: one wording quote would hide them.
             const codeOnly = endedAmongSeveral || endedWaitAsked || (gapKeys.length > 0 && !gapBesideMore) || (endedInScope && intent === 'procedure_planning') || (overCap && perHolding && leftOut);
@@ -2299,8 +2301,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (endedAmongSeveral && deterministicBase.usedFacts.length === 0 && holdingLines.length === 0) deterministicBase = { ...deterministicBase, text: [deterministicBase.text, ...noClauseLines()].join('\n') };
             // The per-policy answer of a missing value: facts only, and one line for an asked value no policy holds.
             // `partOnly`: nothing else is shown, so another asked topic with no line here is said to be unanswered.
-            const scopeWords = new Set([...HOUSEHOLD_WORDS, ...[...holdingTags.values()].flatMap(contentTerms)]);
-            const askedMore = beyondFacts && leftover.some(term => !scopeWords.has(term));
             const gapAnswer = ({ partOnly = false } = {}) => {
               const answer = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting: false, insurerSearched: false, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
               const unread = asksOnly.filter(key => !gapKeys.includes(key) && !hasFact(key) && !conflictKeys.has(key)).map(topicName);

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ENV, POLICIES, ask, askPorts, ended, fact, holdingId, home, run, said } from './helpers/kno353.mjs';
 
-// WHY no household with only running policies: KNO-353 leaves those as they were; chat-kno353-running.test.mjs holds them to it.
-const RUNS = 3816;
+// WHY only some questions for two running policies: the rule holds there when an asked value is missing. Every other turn is held to main by chat-kno353-running.test.mjs.
+const RUNS = 3888;
 const VALUES = {
   K: { maternity: '11,111', ambulance: '1,511', room: '3,133', cataract: '17', copay: '13', inpatient: '7,177', sum: 511000, ped: 1111, specific: 1717, premium: 9119 },
   M: { maternity: '22,222', ambulance: '2,522', room: '6,266', cataract: '26', copay: '19', inpatient: '8,288', sum: 1022000, ped: 999, specific: 888, premium: 8228 },
@@ -32,6 +32,7 @@ const HOUSEHOLDS = {
   'only the ended one read': { K: [over, ...read('K')], M: [run] },
   'only the running one read': { K: [over], M: [run, ...read('M')] },
   'values for a plan': { K: [over, ...confirmed('K')], M: [run, ...confirmed('M')] },
+  'two running': { M: [run, ...read('M')], N: [run] },
   three: { K: [over, ...read('K')], M: [run, ...read('M')], N: [run, ...read('N')] },
 };
 
@@ -41,6 +42,7 @@ const FRAMES = [topic => `Is ${topic} covered?`, topic => `What is my ${topic} l
 const QUESTIONS = [...TOPICS.flatMap(topic => FRAMES.map(frame => frame(topic))), 'What is my sum insured?', 'What is my sum insured and is maternity covered?', 'What is the premium of Karvi Shield Plus?',
   'The hospital bill is Rs 18 lakh. What happens above my cover?', 'The hospital bill is Rs 18 lakh. Is the sum insured restored?', 'dono policy ka premium kitna hai?', 'Can I pay my premium in instalments?',
   'What was not covered in my old policy?', 'What are my waiting periods?'];
+const MISSING_VALUE = QUESTIONS.filter(question => /sum insured|premium/.test(question));
 const PLANNED = ['I am planning knee surgery, how much will I pay?', 'I am planning knee surgery under my old policy, how much will I pay?', 'I am planning knee surgery under Karvi Shield Plus, how much will I pay?'];
 const PROCEDURE = { planned_date: '2027-02-01', estimated_cost_inr: 700000 };
 const env = { ...ENV, CHAT_CLARIFY_ENABLED: 'true', CHAT_PED_CONTEXT_ENABLED: 'true', CHAT_ADMISSION_FOCUS_ENABLED: 'true', CHAT_ANSWER_BUNDLE_ENABLED: 'true' };
@@ -105,11 +107,12 @@ test('SEAL sweep', async () => {
   for (const [household, listed] of Object.entries(HOUSEHOLDS)) for (const order of ['listed', 'reversed']) {
     const held = order === 'listed' ? listed : Object.fromEntries(Object.entries(listed).reverse());
     const sweep = (questions, paths, procedure) => questions.map(question => Promise.all(Object.entries(paths).map(([path, turn]) => judge(`${household} | ${order} | ${path} | ${question}`, held, turn(held, question, procedure)))));
-    await Promise.all([...sweep(QUESTIONS, { ...PATHS, ...PORT_PATHS }), ...sweep(PLANNED, PATHS, PROCEDURE)]);
+    const running = household === 'two running';
+    await Promise.all([...sweep(running ? MISSING_VALUE : QUESTIONS, { ...PATHS, ...PORT_PATHS }), ...sweep(running ? [] : PLANNED, PATHS, PROCEDURE)]);
   }
   assert.deepEqual(faults.slice(0, 20), [], `${faults.length} faults in ${runs} runs`);
   assert.equal(runs, RUNS);
   // Without this a change that answers nothing would pass.
-  assert.ok(showing > 2200, `only ${showing} runs show a value`);
+  assert.ok(showing > 2300, `only ${showing} runs show a value`);
   console.log(`runs ${runs}, showing a value ${showing}`);
 });
