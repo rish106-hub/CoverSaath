@@ -658,6 +658,8 @@ test('X50 a model answer naming a left-out policy is not served', async () => {
   }
   const letters = await askPorts({ ...TWO_TURNS, unnamed: true, question: 'Is maternity covered?', wording: mat, reply: input => said('Policy A covers it.', [lineIn(input, '22,000')]) });
   assert.equal(letters.answer.model_status, 'left_out_policy_named', letters.text);
+  const prose = await askPorts({ ...TWO_TURNS, unnamed: true, question: 'Is maternity covered?', wording: mat, reply: input => said('On a policy, a maternity limit applies.', [lineIn(input, '22,000')]) });
+  assert.equal(prose.answer.answer_source, 'model', `"policy, a" is not the tag Policy A: ${prose.answer.model_status}`);
   const own = await askPorts({ ...TWO_TURNS, question: 'Is maternity covered?', wording: mat, reply: input => said('Morvane Health Plus covers it.', [lineIn(input, '22,000')]) });
   assert.equal(own.answer.answer_source, 'model', 'control: a running policy may be named');
 });
@@ -735,6 +737,10 @@ test('X54 no line on the text that the insurer wording is pending or out of reac
   const away = await ask(home(held, { linkedPacks: {} }), AMB);
   assert.ok(away.text.includes(WORDING_UNAVAILABLE_TEXT), away.text);
   noLine(away);
+  const household = { members: [{ id: 'm-son', relationship: 'son', display_name: 'Kabir' }] };
+  const son = await ask(home(held, { linkedPacks: {}, household }), 'Is ambulance covered for my son?');
+  assert.match(son.text, /^Son \(Kabir\): I can't reach/);
+  noLine(son);
   const pending = await ask(home(held, { linkedPacks: {}, fssHandoff: { enabled: () => true, async expedite() { return 'pending'; } }, env: { ...ENV, CHAT_WORDING_WAIT_MS: '0' } }), AMB);
   assert.ok(pending.text.includes(WORDING_PENDING_TEXT), pending.text);
   noLine(pending);

@@ -2001,7 +2001,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // The reason a model answer is refused on this turn, or null.
             const refusalOf = (answer) => {
               const text = [answer.text, answer.headline].join('\n');
-              const holdsTag = leftOutIds.some(id => ` ${normalise(text)} `.includes(` ${normalise(allTags.get(id))} `) && ![...holdingTags.values()].includes(allTags.get(id)));
+              // WHY as written and not normalised: "on a policy, a limit applies" must not read as the tag "Policy A".
+              const scopeTags = context.holdingIds.map(id => allTags.get(id));
+              const holdsTag = leftOutIds.some(id => !scopeTags.some(tag => tag.includes(allTags.get(id))) && text.split(allTags.get(id)).slice(1).some(after => !/^[\p{L}\p{N}]/u.test(after)));
               if (leftOut && (holdsTag || holdingsNamedApart({ text, candidates: leftOutIds, others: context.holdingIds, names: planNames }).length > 0)) return 'left_out_policy_named';
               return null;
             };
@@ -2905,7 +2907,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (signal.aborted) throw coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504);
             text = scrubMemberPlaceholders(text);
             // KNO-353: code text added after the guard, to answer and card alike. `holdingLines` is every decline, memory, identity or chat-history reply.
-            const notesOwed = endedNotes.length > 0 && holdingLines.length === 0 && ![WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT].includes(text) && !guarded?.card?.clarifications && !providerUnavailable;
+            // A question about one member carries that member's name before the same text.
+            const onlyWordingState = [WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT].some(state => text === state || (memberPrefix && text.endsWith(`): ${state}`)));
+            const notesOwed = endedNotes.length > 0 && holdingLines.length === 0 && !onlyWordingState && !guarded?.card?.clarifications && !providerUnavailable;
             const withCodeLines = value => `${privacyLine !== null ? `${privacyLine}\n\n` : ''}${value}${notesOwed ? `\n\n${endedNotes.join('\n')}` : ''}`;
             text = withCodeLines(text);
             // WHY every policy, line or not: deleting any policy must still remove the turn, as it did before.
