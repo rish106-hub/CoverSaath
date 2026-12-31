@@ -377,13 +377,18 @@ test('E23 an open conflict never takes the other policy amount', async () => {
 });
 
 const ROOM = () => 'Room rent is limited to Rs 6,000 per day.';
+const ONLY_SUM = 'I have answered only the sum insured here. Please ask the other part as a separate question.';
 const E24 = ['off', 'cite'].flatMap(mode => [
   base(`E24 a ${mode}`, home({ M: [run], S: [run] }, { wording: ROOM, mode }), 'What is my room rent limit?'),
-  base(`E24 b ${mode}`, home({ M: [run, sumOf('M')], S: [run] }, { mode }), 'What is my sum insured and is ambulance covered?'),
+  ...(mode === 'off' ? [base('E24 b off', home({ M: [run, sumOf('M')], S: [run] }, { mode }), 'What is my sum insured and is ambulance covered?')] : []),
   base(`E24 c ${mode}`, home({ M: [run], S: [run] }, { mode }), SUM),
 ]);
 test('E24 other keys, a second ask and a value nobody holds keep their path', async () => {
   for (const key of E24) assertBase(await pair(key));
+  // Not equal to origin/main: its model answer showed an ambulance amount and named no policy.
+  const cite = await ask(home({ M: [run, sumOf('M')], S: [run] }, { mode: 'cite' }), 'What is my sum insured and is ambulance covered?');
+  same3(cite);
+  assert.equal(cite.text, `Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).\nSelvane Family Cover: I have not read the sum insured for this policy yet.\n${ONLY_SUM}`);
 });
 
 const { CHAT_MULTI_POLICY_ENABLED: _flag, ...ENV_UNSET } = ENV;
@@ -623,6 +628,102 @@ test('X43 kept and left-out policies in one answer, in tag order', async () => {
   const none = await ask(home({ K: held.K, S: held.S, D: [ended('2025-03-05'), limitOf('D')] }, { linkedPacks: filed({ K: HDFC, S: STAR, D: 'Niva Bupa' }, amb) }), 'Is ambulance covered in Star Health, not Niva Bupa?');
   without(none, ['1,500']);
   holds(none, LEFT(POLICIES.K.name, '5 March 2025', 'Selvane Family Cover and Dhruvika Arogya'));
+});
+
+// A missing sum insured or premium when the model runs (B). An amount may stand only on a line that starts with its policy.
+const premium = amountMinor => fact('premium_total', { amountMinor });
+const GAP_HELD = { R: [run, sumOf('R')], M: [run] };
+const ROOM_AND_SUM = () => 'Room rent is limited to Rs 6,000 per day.\nThe sum insured is restored once in a policy year after it is used up.';
+const amountsNamed = result => { for (const line of result.text.split('\n').filter(line => /\d,\d|\blakh|\bcrore/i.test(line))) assert.match(line, /^(?:Ravuna Protect|Morvane Health Plus|Dhruvika Arogya|Nirmaya Delta Care): /, result.text); };
+test('X44 every way of asking for a missing sum insured names each policy', async () => {
+  for (const question of ['What is my current sum insured?', 'How much is my health insurance sum insured?', 'What is my sum insured for hospitalisation?', 'mera sum insured batao', 'What is my sum insured and room rent limit?']) {
+    const now = await ask(home(GAP_HELD, { mode: 'cite', wording: ROOM_AND_SUM }), question);
+    same3(now, question);
+    amountsNamed(now);
+    assert.ok(linesNaming(now, 'R').some(line => line.includes('4,00,000')), `${question}: ${now.text}`);
+    assert.ok(linesNaming(now, 'M').some(line => NOT_READ.test(line)), `${question}: ${now.text}`);
+    without(now, ['restored', '6,000']);
+    if (/current|How much/.test(question)) assert.equal(now.calls, 0, question);
+  }
+  // The router may read a Hinglish question first; no answer model runs.
+  const hinglish = await askPorts({ held: GAP_HELD, question: 'mera sum insured batao', wording: ROOM_AND_SUM });
+  assert.deepEqual(hinglish.inputs.filter(item => item.task !== 'intent_classify'), []);
+});
+
+test('X59 the other part of a question is said to be unanswered, unless code answers it', async () => {
+  const question = 'What is my sum insured and room rent limit?';
+  const last = result => result.text.split('\n').at(-1);
+  const missing = await ask(home(GAP_HELD, { mode: 'cite', wording: ROOM_AND_SUM }), question);
+  same3(missing);
+  assert.equal(last(missing), ONLY_SUM);
+  const room = await ask(home({ R: [run, sumOf('R'), fact('room_rent_limit', { amountMinor: 600_000 })], M: [run] }, { mode: 'cite', wording: ROOM_AND_SUM }), question);
+  same3(room);
+  assert.ok(linesNaming(room, 'R').some(line => line.includes('6,000')), room.text);
+  without(room, ['I have answered only']);
+  const withEnded = await ask(home({ K: [ended('2025-03-05')], ...GAP_HELD }, { mode: 'cite', wording: ROOM_AND_SUM }), question);
+  same3(withEnded);
+  assert.ok(withEnded.text.includes(`${ONLY_SUM}\n\n${POLICIES.K.name} is not used`), withEnded.text);
+  const both = await ask(home({ R: [run, sumOf('R'), premium(1_230_000)], M: [run] }, { mode: 'cite', wording: ROOM_AND_SUM }), 'What is my sum insured, premium and room rent limit?');
+  assert.equal(last(both), ONLY_SUM.replace('the sum insured', 'the sum insured and premium'));
+  const digestQuote = 'Room rent is limited to Rs 6,000 per day.';
+  const digest = await askPorts({ held: GAP_HELD, question, digest: { topic: 'room_rent', quote: digestQuote }, reply: input => said(digestQuote, [lineIn(input, digestQuote)]) });
+  assert.equal(last(digest), ONLY_SUM);
+  without(await ask(home(GAP_HELD, { mode: 'cite', wording: ROOM_AND_SUM }), SUM), ['I have answered only']);
+});
+
+const X45 = ['What if I do not pay my premium?', 'How do I pay my premium?', 'When do I pay my premium?', 'What does sum insured mean?'].map(question => base(`X45 ${question}`,
+  home(question.includes('premium') ? { D: [run, premium(1_230_000)], N: [run] } : GAP_HELD, { mode: 'cite', wording: () => 'If the premium is not paid by the due date the policy lapses after the grace period.\nSum insured means the maximum amount the insurer pays in a policy year.\nPremium is paid online or at a branch on the due date.' }), question));
+test('X45 a question that only mentions the premium or sum insured keeps its answer unless it shows an amount', async () => {
+  for (const key of X45) {
+    const row = await pair(key);
+    if (/\d,\d{2}/.test(JSON.stringify([row.was.answer, row.was.card]))) amountsNamed(row.now); else assertBase(row);
+  }
+});
+
+test('X46 a value no policy holds is said to be not read', async () => {
+  for (const mode of ['off', 'cite']) {
+    const now = await ask(home(GAP_HELD, { mode, wording: REVISED }), 'What is my sum insured and premium?');
+    same3(now, mode);
+    amountsNamed(now);
+    assert.ok(now.text.split('\n').some(line => /I have not read the premium/.test(line)), `${mode}: ${now.text}`);
+    without(now, ['may be revised']);
+  }
+});
+
+test('X47 a model answer with an amount in its words, its quote or its fact is replaced by the per-policy answer', async () => {
+  const question = 'What is my sum insured for hospitalisation?';
+  const plainLine = () => 'The sum insured is restored once in a policy year after it is used up.';
+  const cases = {
+    words: [plainLine, input => said('The cover is five lakh for each stay.', [lineIn(input, 'restored')])],
+    quote: [() => 'The sum insured falls by Rs 900 after each claim.', input => said('The wording says how it falls after a claim.', [lineIn(input, 'falls')])],
+    digits: [() => 'The sum insured of 4,00,000 is restored once in a policy year.', input => said('It is restored once in a policy year.', [lineIn(input, 'restored')])],
+    fact: [null, input => said('Your schedule prints it.', [lineIn(input, '4,00,000')])],
+  };
+  for (const [name, [wording, reply]] of Object.entries(cases)) {
+    const now = await askPorts({ held: GAP_HELD, question, wording, reply });
+    assert.equal(now.answer.model_status, 'schedule_value_gap', `${name}: ${now.text}`);
+    assert.equal(now.calls, 1, name);
+    amountsNamed(now);
+    assert.ok(NOT_READ.test(now.text) && now.text.includes('4,00,000'), `${name}: ${now.text}`);
+    assert.ok(!/restored|falls by|five lakh/.test(now.shown), `${name}: ${now.shown}`);
+  }
+  const other = await askPorts({ held: { R: [run, sumOf('R'), limitOf('R')], M: [run] }, question: 'What is my sum insured and is ambulance covered?', reply: input => said('Your schedule prints it.', [lineIn(input, '7,500')]) });
+  assert.equal(other.answer.model_status, 'schedule_value_gap', `another amount: ${other.text}`);
+  const kept = await askPorts({ held: GAP_HELD, question, wording: plainLine, reply: input => said('It is restored once in a policy year.', [lineIn(input, 'restored')]) });
+  assert.equal(kept.answer.answer_source, 'model', 'control: an answer without an amount is served');
+});
+
+test('X48 the digest and bundle answers are checked for a missing sum insured too', async () => {
+  const quote = 'The sum insured for hospitalisation is Rs 4,00,000.';
+  const digest = await askPorts({ held: GAP_HELD, question: 'What is my sum insured for hospitalisation?', digest: { topic: 'sum_insured', quote }, reply: input => said(quote, [lineIn(input, quote)]) });
+  assert.equal(digest.calls, 1);
+  assert.notEqual(digest.meta.retrieval_mode, 'digest');
+  amountsNamed(digest);
+  assert.match(digest.text, NOT_READ);
+  const bundle = await askPorts({ held: GAP_HELD, question: 'Sum insured?', env: { CHAT_ANSWER_BUNDLE_ENABLED: 'true' }, reply: (input, task) => (task === 'chat_answer_bundle' ? { status: 'extracted_unverified', lines: input.payload.items.map(item => ({ item: item.item_id, connective: null })) } : said('x', [])) });
+  assert.ok(bundle.logged.some(event => event.event === 'chat_bundle_answer' && event.outcome === 'served'), `control: ${JSON.stringify(bundle.logged)}`);
+  amountsNamed(bundle);
+  assert.match(bundle.text, NOT_READ);
 });
 
 // Chat history (C): an earlier answer about a left-out policy never reaches the model, and the model may not name that policy.

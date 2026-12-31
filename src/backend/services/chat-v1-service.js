@@ -31,7 +31,7 @@ import { CLASH_TAIL, IDENTITY_LINE_SHAPE, memoryIntent, selectMemoryLines } from
 import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insurance-rules/plan-tag.js';
 import { normalise } from '../../features/insurer-detection/detect.js';
 import { heldCompareNames, heldCompareText, holdingsNamedApart, mayNameComparedInsurer, namedHolding, unheldComparedInsurers } from '../../features/insurance-rules/named-holding.js';
-import { endedLine, endedPolicies, keepsEndedPolicies, leftOutLine } from '../../features/insurance-rules/ended-policies.js';
+import { answeredOnlyLine, endedLine, endedPolicies, keepsEndedPolicies, leftOutLine } from '../../features/insurance-rules/ended-policies.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -251,6 +251,20 @@ export const DEPENDS_CONTACT_BUDGET_MS = 1500;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
 // KNO-353: a policy wording never prints these, so no search or model call can fill a missing one.
 const SCHEDULE_ONLY_KEYS = Object.freeze(['sum_insured', 'premium_total']);
+// The whole messages that ask only for such a value; code answers these with no model call. Matched on normalised text.
+const SCHEDULE_VALUE = '(?:sum insured|premium)';
+const SCHEDULE_VALUES = `${SCHEDULE_VALUE}(?: and (?:my |our )?${SCHEDULE_VALUE})?`;
+const VALUE_QUESTION = new RegExp(`^(?:(?:what is|what s|whats|how much is|tell me|show me) (?:my|our) (?:current |total )?(?:(?:health )?(?:insurance|policy|plan) )?${SCHEDULE_VALUES}`
+  + `|(?:mera|meri|hamara) (?:current |total )?(?:(?:health )?(?:insurance|policy|plan) )?${SCHEDULE_VALUES} (?:(?:kitna|kitni|kya) hai|batao|bataiye))$`);
+const MONEY_WORDS = /\u20b9|\b(?:inr|rs)(?:\b|\d)|\b(?:rupees?|lakhs?|lacs?|crores?)\b/i;
+// Whether any text shows a money amount: a currency or amount word, or the digits of a held money value written without one.
+function showsMoney(texts, heldFacts) {
+  const digits = heldFacts.map(fact => fact.value?.amountMinor).filter(Number.isFinite).map(minor => String(Math.trunc(minor / 100)));
+  return texts.some((item) => {
+    const text = String(item ?? '').normalize('NFKC');
+    return MONEY_WORDS.test(text) || (text.replace(/(?<=\d)[,\s](?=\d)/g, '').match(/\d+/g) ?? []).some(run => digits.includes(run));
+  });
+}
 // The turn's context for one named holding (#844) or a list of running ones (KNO-353); items with no holding are household-wide and stay.
 // `awaiting` is theirs alone: another policy waiting for confirmation must not put the confirm-your-plan text on a question about them.
 export function narrowContext(context, wanted, awaitingRows) {
@@ -1309,7 +1323,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const spent = model?.meta ?? null;
     if (!model || model.failed) return { served: null, reason: DIGEST_FAIL_REASONS.get(model?.failed) ?? 'unknown', calls, sentIds, spent, errorClass: model?.errorClass, errorCode: model?.errorCode };
     const cited = passages.filter(item => model.usedChunks.includes(item.id));
-    const refused = refusalOf(model);
+    const refused = refusalOf(model, cited.map(item => item.digestLine.quote));
     if (refused) return { served: null, reason: 'guard', refused, calls, sentIds, spent };
     const citesInsurer = cited.some(item => item.scope === 'digest_insurer');
     const citesOwn = cited.some(item => item.scope === 'digest_own') || model.usedFacts.length > 0;
@@ -1997,19 +2011,28 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // held fact lacks. Specific conditions (knee, cataract, diabetes) stay beyond the fact. Terms are stems, so the prefixes match plural forms too.
             const leftover = residualTerms(asked, coveredTexts).filter(term => !GENERIC_CONDITION_NOUN.test(term));
             const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
-            // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
-            // KNO-353: the per-policy code answer says which policy's value was not read; no search or model call may replace it.
-            const scheduleGap = multiPolicyOn() && perHolding && !narrowed && !beyondFacts && intent !== 'procedure_planning' && answersTopic && primaryKeys.every(key => SCHEDULE_ONLY_KEYS.includes(key));
-            const codeFullyAnswers = scheduleGap || (answersAllTopics && !beyondFacts);
-            // The reason a model answer is refused on this turn, or null.
-            const refusalOf = (answer) => {
-              const text = [answer.text, answer.headline].join('\n');
+            // KNO-353: a sum insured or premium that one policy in scope holds and another does not. A model answer that shows an amount would let one
+            // policy's value stand for the other, so the per-policy code answer replaces it; a plain value question skips the model.
+            const holdsKey = (holdingId, key) => context.facts.some(fact => fact.factKey === key && (fact.holdingId == null || fact.holdingId === holdingId));
+            const asksOnly = SCHEDULE_ONLY_KEYS.filter(key => primaryKeys.includes(key));
+            const gapKeys = multiPolicyOn() && perHolding ? asksOnly.filter(key => hasFact(key) && ![...holdingTags.keys()].every(id => holdsKey(id, key))) : [];
+            const valueQuestion = gapKeys.length > 0 && holdingLines.length === 0 && VALUE_QUESTION.test(normalise(message));
+            let gapServed = valueQuestion && asksOnly.every(hasFact);
+            // The reason a model answer is refused on this turn, or null. `quotes`: the printed texts it would show.
+            const refusalOf = (answer, quotes) => {
+              const shown = [answer.text, answer.headline];
+              const factTexts = answer.usedFacts.flatMap(fact => [context.places.get(fact.sourceIds[0])?.quote, formatFactValue(fact.entry.type, fact.value)]);
+              const heldValues = context.facts.filter(fact => gapKeys.includes(fact.factKey));
+              if (gapKeys.length > 0 && (answer.usedFacts.some(fact => gapKeys.includes(fact.factKey)) || showsMoney([...shown, ...quotes, ...factTexts], heldValues))) return 'schedule_value_gap';
+              const text = shown.join('\n');
               // WHY as written and not normalised: "on a policy, a limit applies" must not read as the tag "Policy A".
               const scopeTags = context.holdingIds.map(id => allTags.get(id));
               const holdsTag = outOfScopeEnded.some(id => !scopeTags.some(tag => tag.includes(allTags.get(id))) && text.split(allTags.get(id)).slice(1).some(after => !/^[\p{L}\p{N}]/u.test(after)));
               if (outOfScopeEnded.length > 0 && (holdsTag || holdingsNamedApart({ text, candidates: outOfScopeEnded, others: context.holdingIds, names: planNames }).length > 0)) return 'left_out_policy_named';
               return null;
             };
+            // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
+            let codeFullyAnswers = gapServed || (answersAllTopics && !beyondFacts);
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
             const generalWaitingAsked = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !beyondFacts && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
             // generalWaitingAsked: the all-waiting-periods question (adds the "specific diseases not found" line to the code answer, so it also holds when the model is off,
@@ -2024,10 +2047,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let digestErrorClass;
             let fallbackReason = 'not_attempted';
             let fallbackSkipped = false;
+            let digestGap = false;
             // W2 spec D3 + F5: the digest step runs BEFORE any insurer search, wording wait, embedding, vector or clause retrieval: a served digest turn pays for
             // none of them; those run only on the fallback. Where a stored fact answers every topic, retrieval never runs (it needs !answersTopic), so the code-answer test
             // can be made now on the same inputs. Only where code has not answered and nothing fixed applies. Owner only; at most two model calls per turn.
-            if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && !scheduleGap && context.holdingIds.length > 0) {
+            if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && !gapServed && context.holdingIds.length > 0) {
               let codeAnswers = false;
               if (codeFullyAnswers && intent !== 'procedure_planning') {
                 const early = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, namedKeys, topicPhrase: topicPhrase(asked) });
@@ -2046,6 +2070,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass;
                     if (digestErrorClass) { try { onEvent?.({ event: 'chat_model_failed', code: tried.errorCode ?? digestErrorClass, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ } }
                   }
+                  // The per-policy code answer stands: no search and no second call.
+                  if (tried.refused === 'schedule_value_gap') { digestGap = true; gapServed = true; codeFullyAnswers = true; }
                   // The fallback model call needs the same reserve the wording wait keeps; without it the deterministic fallback answer stands.
                   if (!digestAnswer && Date.now() > state.deadlineAt - WORDING_WAIT_RESERVE_MS) { fallbackSkipped = true; fallbackReason = 'deadline'; }
                 }
@@ -2198,6 +2224,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
             let deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, wordingNotRead, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+            // The per-policy answer of a missing value: facts only, and one line for an asked value no policy holds.
+            // `replacesModel`: a refused model answer may have covered another asked topic, so a topic with no line here is said to be unanswered.
+            const gapAnswer = ({ replacesModel = false } = {}) => {
+              const answer = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting: false, insurerSearched: false, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+              const unread = asksOnly.filter(key => !hasFact(key) && !conflictKeys.has(key)).map(topicName);
+              const lined = new Set([...answer.usedFacts.map(fact => fact.factKey), ...(answer.shownConflictKeys ?? [])]);
+              const otherTopics = topicGroups.map(group => group.keys.filter(key => !SCHEDULE_ONLY_KEYS.includes(key))).filter(keys => keys.length > 0);
+              const extra = [
+                ...(unread.length > 0 ? [`I have not read ${unread.join(' or ')} for these policies yet.`] : []),
+                ...(replacesModel && otherTopics.some(keys => !keys.some(key => lined.has(key))) ? [answeredOnlyLine(asksOnly.map(key => topicName(key).replace(/^the /, '')))] : []),
+              ];
+              return { ...answer, text: [answer.text, ...extra].join('\n') };
+            };
+            // A value question whose answer code gives anyway (model off, or it failed) says the same.
+            if (gapServed) deterministicBase = gapAnswer({ replacesModel: digestGap });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, tags: multiPolicyOn() ? holdingTags : new Map(), byHolding: insurerLinesByHolding }), usedFacts: [] };
@@ -2392,7 +2433,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
               model = digestAnswer.model;
             } else {
-              model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !scheduleGap && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              model = digestGap ? { failed: 'schedule_value_gap', calls: 0 } : !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !gapServed && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), answerFromBundle({
                   env, gateway, authorize: chatAuthorizer({ householdId, adultId: principal.adultId }), loadKnownIdentifiers, onEvent, householdId, context, intent,
                   questionTexts: { raw: rawMessage, asked, canonical: route?.canonical || null, decline: declineMessage, earlier: history.filter(turn => turn.role === 'user').flatMap(turn => [turn.text, withRelationWords(resolveMembers(turn.text, members).tokenised)]) },
@@ -2403,8 +2444,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   onSpent: meta => { digestSpent = { tokensIn: (digestSpent?.tokensIn ?? 0) + (meta.tokensIn ?? 0), tokensOut: (digestSpent?.tokensOut ?? 0) + (meta.tokensOut ?? 0), costUsd: (digestSpent?.costUsd ?? 0) + (meta.costUsd ?? 0) }; },
                 })) ?? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded, holdingTags }) : null;
               if (model && !model.failed) {
-                const refused = refusalOf(model);
+                const refused = refusalOf(model, modelPassages.filter(item => model.usedChunks.includes(item.id)).map(item => item.text));
                 if (refused) model = { failed: refused, calls: model.calls, meta: model.meta };
+              }
+              // The per-policy answer stands alone: no wording quote may put an amount beside it.
+              if (model?.failed === 'schedule_value_gap' || (valueQuestion && !codeVerdict && (!model || (model.failed && model.failed !== 'model_unknown')))) {
+                deterministicBase = gapAnswer({ replacesModel: model?.failed === 'schedule_value_gap' }); insurerLines = []; admissionLines = []; clauseHits = [];
               }
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {

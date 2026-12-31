@@ -52,5 +52,8 @@ export function keepsEndedPolicies({ message, primaryKeys }) {
 /** FOR LEGAL REVIEW: the line for an ended policy the answer does not use. `runningTags`: the policies it is about. */
 export const leftOutLine = ({ tag, endIso, runningTags }) => `${tag} is not used in this answer: the document I read says it ended on ${dayText(endIso)}. If you renewed it, add the new policy document. This answer is about ${runningTags.join(' and ')}.`;
 
+/** FOR LEGAL REVIEW: the last line of a code answer that covers only part of the question. `names`: "sum insured", "premium". */
+export const answeredOnlyLine = names => `I have answered only the ${names.join(' and ')} here. Please ask the other part as a separate question.`;
+
 /** FOR LEGAL REVIEW: the line for an ended policy the answer does use. */
 export const endedLine = ({ tag, endIso }) => `${tag} has ended: the document I read says it ended on ${dayText(endIso)}.`;

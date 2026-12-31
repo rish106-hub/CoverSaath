@@ -1273,40 +1273,6 @@
   "answer_source": "deterministic",
   "calls": 1
  },
- "E24 b cite": {
-  "answer": "It says: \"Ambulance charges are payable up to Rs 2,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "It says: \"Ambulance charges are payable up to Rs 2,500 per...\" (policy wording, page 1).",
-   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "w-fb06c52db4f3d911",
-     "factIds": [],
-     "tier": "ida_wording",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
-     "label": "From the insurer's wording, not checked",
-     "holdingId": "hold-m"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "It says: \"Ambulance charges are payable up to Rs 2,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
-   "legalReview": "pending"
-  },
-  "answer_source": "model",
-  "calls": 1
- },
  "E24 c cite": {
   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
   "card": {
@@ -2323,6 +2289,178 @@
    "legalReview": "pending"
   },
   "answer_source": "model",
+  "calls": 1
+ },
+ "X45 What if I do not pay my premium?": {
+  "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Dhruvika Arogya; Nirmaya Delta Care:...",
+   "explanation": "From the insurers' wording for your plans: Dhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\" Dhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\" Source: the",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-d05b28d8c05babee",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Premium is paid online or at a branch on the due date.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    },
+    {
+     "id": "w-d48801d28706ccb2",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "If the premium is not paid by the due date the policy lapses after the grace period.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 1
+ },
+ "X45 How do I pay my premium?": {
+  "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Dhruvika Arogya; Nirmaya Delta Care:...",
+   "explanation": "From the insurers' wording for your plans: Dhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\" Dhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\" Source: the",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-d05b28d8c05babee",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Premium is paid online or at a branch on the due date.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    },
+    {
+     "id": "w-d48801d28706ccb2",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "If the premium is not paid by the due date the policy lapses after the grace period.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 1
+ },
+ "X45 When do I pay my premium?": {
+  "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Dhruvika Arogya; Nirmaya Delta Care:...",
+   "explanation": "From the insurers' wording for your plans: Dhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\" Dhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\" Source: the",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-d05b28d8c05babee",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Premium is paid online or at a branch on the due date.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    },
+    {
+     "id": "w-d48801d28706ccb2",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "If the premium is not paid by the due date the policy lapses after the grace period.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 1
+ },
+ "X45 What does sum insured mean?": {
+  "answer": "From the insurers' wording for your plans:\nRavuna Protect; Morvane Health Plus: \"Sum insured means the maximum amount the insurer pays in a policy year.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Ravuna Protect; Morvane Health Plus: \"Sum...",
+   "explanation": "From the insurers' wording for your plans: Ravuna Protect; Morvane Health Plus: \"Sum insured means the maximum amount the insurer pays in a policy year.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-8c85dc122dc50d4e",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Sum insured means the maximum amount the insurer pays in a policy year.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nRavuna Protect; Morvane Health Plus: \"Sum insured means the maximum amount the insurer pays in a policy year.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
   "calls": 1
  }
 }
