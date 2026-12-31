@@ -136,7 +136,7 @@ export function stubHouseholdMemory() {
 
 const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: fact.tier ?? 'own_pdf', scopeKey: fact.scopeKey ?? '', status: fact.status ?? 'extracted_unverified', value: fact.value, alternatives: fact.alternatives ?? [], captureMethod: fact.captureMethod ?? 'document', resolvesFactIds: fact.resolvesFactIds ?? [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null, conflicts = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null, conflicts = null, pinnedHoldingId = null } = {}) {
   // A pre-marked list would be re-marked here with unreadHoldings 0 and silently lose its own count: pass the plain entries and the count instead.
   if (Object.getOwnPropertySymbols(knownIdentifiers).length > 0) throw new TypeError('knownIdentifiers must be a plain list; pass unreadHoldings separately.');
   const fullEnv = { ...MODEL_ENV, ...env };
@@ -199,7 +199,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
   const service = createChatV1Service({
     chatRepository: {
       // Opt-in `holdingIds` makes the thread household-wide over those holdings (each serves the same synthetic readings).
-      async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: holdingIds ? null : HOLDING }; },
+      // Opt-in `pinnedHoldingId`: the thread is about that one holding, although the household holds all of `holdingIds`.
+      async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: pinnedHoldingId ?? (holdingIds ? null : HOLDING) }; },
       ...(familyOn ? { households: familyOn.households } : householdOn ? { households: householdOn.households } : {}),
       // Opt-in `mayReadFacts: false` plays a non-owner member (holding facts are owner-only).
       async mayReadHoldingFacts() { return mayReadFacts; },
