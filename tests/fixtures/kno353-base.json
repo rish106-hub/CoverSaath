@@ -375,56 +375,6 @@
   "answer_source": "deterministic",
   "calls": 0
  },
- "E11 Was ambulance covered in 2025?": {
-  "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
-   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "f-7341d7d8ee560d2c",
-     "factIds": [
-      "fact-hold-k-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-k"
-    },
-    {
-     "id": "f-a9337627860bd845",
-     "factIds": [
-      "fact-hold-d-1"
-     ],
-     "tier": "own_pdf",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "ambulance limit",
-     "label": "Not confirmed",
-     "holdingId": "hold-d"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
-   "legalReview": "pending"
-  },
-  "answer_source": "deterministic",
-  "calls": 0
- },
  "E12 a": {
   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
   "card": {
@@ -2257,40 +2207,6 @@
   "answer_source": "deterministic",
   "calls": 0
  },
- "X39 cite": {
-  "answer": "It says: \"Maternity expenses are covered up to Rs 11,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
-  "card": {
-   "contract": "answer-card/v1",
-   "status": "evidence_found",
-   "verdict": "unknown",
-   "ruleResultId": null,
-   "headline": "It says: \"Maternity expenses are covered up to Rs 11,000 under this...\" (policy...",
-   "explanation": "It says: \"Maternity expenses are covered up to Rs 11,000 under this...\" (policy wording, page 1). Source: the insurer's general wording for your plan, not your uploaded documents.",
-   "conditions": [],
-   "sources": [
-    {
-     "id": "w-55215df365e1abc0",
-     "factIds": [],
-     "tier": "ida_wording",
-     "status": "extracted_unverified",
-     "view": null,
-     "page": 1,
-     "clause": null,
-     "quote": "Maternity expenses are covered up to Rs 11,000 under this policy.",
-     "label": "From the insurer's wording, not checked",
-     "holdingId": "hold-k"
-    }
-   ],
-   "gaps": [],
-   "actions": [],
-   "followups": [],
-   "speech": null,
-   "answer": "It says: \"Maternity expenses are covered up to Rs 11,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
-   "legalReview": "pending"
-  },
-  "answer_source": "model",
-  "calls": 1
- },
  "X45 What if I do not pay my premium?": {
   "answer": "From the insurers' wording for your plans:\nDhruvika Arogya; Nirmaya Delta Care: \"Premium is paid online or at a branch on the due date.\"\nDhruvika Arogya; Nirmaya Delta Care: \"If the premium is not paid by the due date the policy lapses after the grace period.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
   "card": {
@@ -2461,6 +2377,202 @@
    "legalReview": "pending"
   },
   "answer_source": "deterministic",
+  "calls": 1
+ },
+ "R19": {
+  "answer": "This isn't in your documents or the insurer's wording.\n\nWhat we know about this illness on your policy:\nMother (Sunita Verma): Diabetes - PED wait 1111 days, covered from 16 Jan 2027.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "ped_context:turn",
+   "headline": "This isn't in your documents or the insurer's wording.",
+   "explanation": "What we know about this illness on your policy: Mother (Sunita Verma): Diabetes - PED wait 1111 days, covered from 16 Jan 2027.",
+   "conditions": [
+    {
+     "kind": "waiting_period",
+     "text": "PED wait 1111 days, covered from 16 Jan 2027",
+     "sourceIds": [
+      "w-4d8ed252c4e0c2c0"
+     ],
+     "ruleResultId": "ped_waiting:decl-mother"
+    }
+   ],
+   "sources": [
+    {
+     "id": "w-8a92ebefc39367fa",
+     "factIds": [],
+     "tier": "user_declaration",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": null,
+     "clause": null,
+     "quote": "What we know about this illness on your policy:"
+    },
+    {
+     "id": "w-4d8ed252c4e0c2c0",
+     "factIds": [],
+     "tier": "user_declaration",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 2,
+     "clause": null,
+     "quote": "Mother (Sunita Verma): Diabetes - PED wait 1111 days, covered from 16 Jan 2027.",
+     "holdingId": "hold-k"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "This isn't in your documents or the insurer's wording.\n\nWhat we know about this illness on your policy:\nMother (Sunita Verma): Diabetes - PED wait 1111 days, covered from 16 Jan 2027.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "F6 flag false off": {
+  "answer": "Karvi Shield Plus: I have not read the sum insured for this policy yet.\nMorvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Karvi Shield Plus: I have not read the sum insured for this policy yet.",
+   "explanation": "Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Karvi Shield Plus: I have not read the sum insured for this policy yet.\nMorvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "F6 flag false cite": {
+  "answer": "It says: INR 10,00,000.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "It says what the wording prints.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "It says: INR 10,00,000.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "F6 flag unset off": {
+  "answer": "Karvi Shield Plus: I have not read the sum insured for this policy yet.\nMorvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Karvi Shield Plus: I have not read the sum insured for this policy yet.",
+   "explanation": "Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Karvi Shield Plus: I have not read the sum insured for this policy yet.\nMorvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "F6 flag unset cite": {
+  "answer": "It says: INR 10,00,000.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "It says what the wording prints.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "It says: INR 10,00,000.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
   "calls": 1
  }
 }

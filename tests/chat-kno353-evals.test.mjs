@@ -8,6 +8,7 @@ import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
 import { WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { endedPolicies, keepsEndedPolicies } from '../src/features/insurance-rules/ended-policies.js';
+import { holdingsNamedApart } from '../src/features/insurance-rules/named-holding.js';
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
@@ -21,13 +22,17 @@ const POLICIES = {
   L: { name: 'Lumora Secure', insurer: 'Pellivar General', sumMinor: 150_000_000, ambulance: '5,500', maternity: '55,000' },
   D: { name: 'Dhruvika Arogya', insurer: 'Yostrel Insurance', sumMinor: 200_000_000, ambulance: '6,500', maternity: '66,000' },
   R: { name: 'Ravuna Protect', insurer: 'Cindrel Assurance', sumMinor: 40_000_000, ambulance: '7,500', maternity: '77,000' },
+  // One-word plan names, and a name that sits inside another policy's name.
+  Z: { name: 'Care', insurer: 'Care Health', sumMinor: 60_000_000, ambulance: '8,500', maternity: '88,000' },
+  Y: { name: 'Shield', insurer: 'Jorvan Mutual', sumMinor: 80_000_000, ambulance: '9,500', maternity: '99,000' },
+  X: { name: 'Morvane Health', insurer: 'Jorvan Mutual', sumMinor: 90_000_000, ambulance: '9,900', maternity: '98,000' },
 };
 const C = '2026-12-31T06:00:00Z';
 const AMB = 'Is ambulance covered?';
 const SUM = 'What is my sum insured?';
 const MAT = 'Is maternity covered?';
 const ENV = { ...PROFILES['prod-2026-12-07'], CHAT_MULTI_POLICY_ENABLED: 'true' };
-const MODES = { off: { mode: 'off' }, cite: { mode: 'cite', taskAware: true } };
+const MODES = { off: { mode: 'off' }, cite: { mode: 'cite', taskAware: true }, unknown: { mode: 'unknown', taskAware: true }, failure: { mode: 'failure', taskAware: true }, schema: { mode: 'schema', taskAware: true } };
 
 const fact = (factKey, value, extra = {}) => ({ factKey, value, page: 1, quote: factKey.replaceAll('_', ' '), ...extra });
 const run = fact('policy_period', { startIso: '2026-06-01', endIso: '2027-05-31' });
@@ -213,7 +218,16 @@ test('E10 a history question keeps the ended policy and says it ended', async ()
 });
 
 const E11_HELD = { K: [ended('2025-03-05'), limitOf('K')], D: [run, limitOf('D')] };
-const E11 = ['Mere pichle policy mein ambulance cover tha kya?', 'Was ambulance covered in 2025?'].map(question => base(`E11 ${question}`, home(E11_HELD), question));
+const E11 = ['Mere pichle policy mein ambulance cover tha kya?'].map(question => base(`E11 ${question}`, home(E11_HELD), question));
+test('E11 a year question names both policies with their amounts', async () => {
+  const now = await ask(home(E11_HELD), 'Was ambulance covered in 2025?');
+  same3(now);
+  onlyOn(now, 'K', '1,500');
+  onlyOn(now, 'D', '6,500');
+  holds(now, ENDED('Karvi Shield Plus', '5 March 2025'));
+  without(now, [NOT_USED, 'I could not find']);
+});
+
 test('E11 history by a Hinglish word or a year, whole words only', async () => {
   for (const key of E11) {
     const row = await pair(key);
@@ -377,18 +391,22 @@ test('E23 an open conflict never takes the other policy amount', async () => {
 });
 
 const ROOM = () => 'Room rent is limited to Rs 6,000 per day.';
-const ONLY_SUM = 'I have answered only the sum insured here. Please ask the other part as a separate question.';
+const ONLY_SUM = 'I have answered only the sum insured here. I did not find a line that answers the rest of your question.';
 const E24 = ['off', 'cite'].flatMap(mode => [
   base(`E24 a ${mode}`, home({ M: [run], S: [run] }, { wording: ROOM, mode }), 'What is my room rent limit?'),
   ...(mode === 'off' ? [base('E24 b off', home({ M: [run, sumOf('M')], S: [run] }, { mode }), 'What is my sum insured and is ambulance covered?')] : []),
   base(`E24 c ${mode}`, home({ M: [run], S: [run] }, { mode }), SUM),
 ]);
 test('E24 other keys, a second ask and a value nobody holds keep their path', async () => {
-  for (const key of E24) assertBase(await pair(key));
+  for (const key of E24.filter(item => item !== 'E24 b off')) assertBase(await pair(key));
   // Not equal to origin/main: its model answer showed an ambulance amount and named no policy.
   const cite = await ask(home({ M: [run, sumOf('M')], S: [run] }, { mode: 'cite' }), 'What is my sum insured and is ambulance covered?');
   same3(cite);
   assert.equal(cite.text, `Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).\nSelvane Family Cover: I have not read the sum insured for this policy yet.\n${ONLY_SUM}`);
+});
+test('E24 b off the rest of a two-part question is said to be unanswered', async () => {
+  const { now, was } = await pair('E24 b off');
+  assert.equal(now.text, `${was.answer}\n${ONLY_SUM}`);
 });
 
 const { CHAT_MULTI_POLICY_ENABLED: _flag, ...ENV_UNSET } = ENV;
@@ -470,21 +488,29 @@ test('X33 clauses of an ended policy filed in the same case are not quoted', asy
   assert.ok(now.answer.sources.length > 0 && !JSON.stringify(now.answer.sources).includes('doc-own-quality'), JSON.stringify(now.answer.sources));
 });
 
-test('X35 which questions keep ended policies: words, lists and years, each way', () => {
+test('X35 which questions keep ended policies: words and lists, each way', () => {
   const keeps = message => keepsEndedPolicies({ message, primaryKeys: ['ambulance_limit'] });
-  for (const word of ['ended', 'expired', 'lapsed', 'last  year', 'last policy', 'end', 'ends', 'ending', 'expire', 'expires', 'expiry', 'expiring', 'khatam', 'discontinued']) {
+  // An end, expire, lapse, discontinued or khatam form counts only near a policy noun.
+  for (const word of ['ended', 'expired', 'lapsed', 'end', 'ends', 'ending', 'expire', 'expires', 'expiry', 'expiring', 'khatam', 'discontinued']) {
+    assert.equal(keeps(`Will my policy ${word.toUpperCase()}?`), true, word);
+    assert.equal(keeps(`Will my policy x${word}x?`), false, word);
+    assert.equal(keeps(`Is it ${word} now?`), false, `no policy noun: ${word}`);
+  }
+  for (const word of ['last  year', 'last policy']) {
     assert.equal(keeps(`Is it ${word.toUpperCase()} now?`), true, word);
     assert.equal(keeps(`Is it x${word}x now?`), false, word);
   }
-  for (const word of ['old', 'former', 'past', 'previous', 'earlier', 'pichla', 'pichle', 'pichli', 'purana', 'purane', 'purani', 'puraana', 'puraane', 'puraani', 'older']) {
+  assert.equal(keeps('my policy will soon expire'), true, 'third word after the noun');
+  assert.equal(keeps('my policy has a waiting period that expires'), false, 'far from the noun');
+  for (const word of ['old', 'former', 'past', 'previous', 'earlier', 'pichla', 'pichle', 'pichli', 'purana', 'purane', 'purani', 'puraana', 'puraane', 'puraani', 'older', 'expired']) {
     for (const noun of ['policy', 'policies', 'plan', 'plans', 'cover', 'coverage', 'insurance', 'insurer', 'year', 'years', 'saal']) assert.equal(keeps(`my ${word} ${noun}`), true, `${word} ${noun}`);
     assert.equal(keeps(`my ${word} family floater policy`), true, word);
     assert.equal(keeps(`my ${word} one two three policy`), false, word);
     assert.equal(keeps(`my ${word} surgery covered?`), false, word);
-    assert.equal(keeps(`policy for ${word} surgery`), false, word);
+    if (word !== 'expired') assert.equal(keeps(`policy for ${word} surgery`), false, word);
   }
   for (const message of ['What did my old policy pay for ambulance?', 'purani policy mein ambulance tha?', 'Mera policy kab khatam hoga?', 'When does my policy end?', 'Was ambulance covered earlier?', 'What was my old plan\'s limit?',
-    'Which plans do we have?', 'How many policies do I have', 'show me all my policies', 'list our plans', 'cover in 1999?', 'cover in 2025, was it paid?', 'hours 2025', 'covered on 05.03.2025?']) assert.equal(keeps(message), true, message);
+    'Which plans do we have?', 'How many policies do I have', 'show me all my policies', 'list our plans']) assert.equal(keeps(message), true, message);
   for (const message of ['Is my 65 year old mother covered for cataract?', 'Is my 65-year-old mother\'s cover enough?', '65 years old plan holder', '70 yr old policy holder', '70 yrs old policy holder', '6 month old cover', '18 months old insurance',
     'Will my mother\'s cataract be covered, she is 65 years old, under this plan?', 'Is my past illness covered?', 'Is my previous surgery covered?', 'Was the earlier surgery covered?', 'Is it covered if told to stay?', 'weekend cover',
     'pasta', 'Rs 2000', 'Rs. 2000', 'INR 2000', '\u20b9 2000', '2000 rupees', '2000 lakh', '2000/-', '2000 crore', '2000 crores', '2000 lakhs', '2000 rupee', '2000 rs', '2000 Rs.', '2000 inr', '2000.50 rupees', 'code 20255', '2100', 'which policy covers it?']) assert.equal(keeps(message), false, message);
@@ -493,8 +519,19 @@ test('X35 which questions keep ended policies: words, lists and years, each way'
 
 // The compare rule knows real insurer names only, so these two synthetic plans are filed under two listed insurers.
 const underInsurer = (id, insurerName) => { const pack = packOf(id, mat); return { ...pack, product: { ...pack.product, insurerName } }; };
-const X39 = ['off', 'cite'].map(mode => base(`X39 ${mode}`, home({ K: [ended('2025-03-05')], M: [run] },
-  { mode, linkedPacks: { 'hold-k': underInsurer('K', 'HDFC ERGO'), 'hold-m': underInsurer('M', 'Star Health') } }), 'Compare Star Health and HDFC ERGO maternity cover for me.'));
+const x39Home = mode => home({ K: [ended('2025-03-05')], M: [run] }, { mode, linkedPacks: { 'hold-k': underInsurer('K', 'HDFC ERGO'), 'hold-m': underInsurer('M', 'Star Health') } });
+const X39_ASK = 'Compare Star Health and HDFC ERGO maternity cover for me.';
+const X39 = [base('X39 off', x39Home('off'), X39_ASK)];
+test('X39 cite a compare over an ended and a running policy gives one named line for each', async () => {
+  const now = await ask(x39Home('cite'), X39_ASK);
+  same3(now);
+  onlyOn(now, 'K', '11,000');
+  onlyOn(now, 'M', '22,000');
+  holds(now, ENDED('Karvi Shield Plus', '5 March 2025'));
+  without(now, [NOT_USED]);
+  traced(now, ['K', 'M']);
+  assert.equal(answerPrompts(now).length, 0, 'an answer model ran');
+});
 test('X39 a compare naming an ended policy keeps it and says it ended', async () => {
   for (const key of X39) {
     const row = await pair(key);
@@ -525,7 +562,8 @@ test('X37 a member answer still reads and traces every policy, the ended one inc
 // The service over in-memory ports, for what the shared harness cannot set: a digest, stored traces, a case's documents, and a scripted model reply.
 const lineIn = (input, part) => input.payload.facts.find(slot => String(slot.value).includes(part))?.fact_id;
 const said = (answer, factsUsed) => ({ status: 'extracted_unverified', headline: answer, answer, member: null, evidence: [], factsUsed });
-async function askPorts({ held, question, env = {}, digest = null, history = [], traces = {}, reply = () => ({}), wording = null, insurers = {}, siblings = [], clauseTexts = {}, linked = {}, unnamed = false, stray = [] }) {
+async function askPorts({ held, question, env = {}, digest = null, history = [], traces = {}, reply = () => ({}), wording = null, insurers = {}, siblings = [], clauseTexts = {}, linked = {}, unnamed = false, stray = [], vector = null }) {
+  let embeds = 0;
   const read = [];
   const inputs = [];
   const logged = [];
@@ -544,10 +582,10 @@ async function askPorts({ held, question, env = {}, digest = null, history = [],
       async readableDocuments({ documentIds }) { return new Set(documentIds); },
       async currentMemory({ holdingId: id }) { return held[policyOf(id)].map((item, index) => ({ id: `${id}-${index}`, factKey: item.factKey, tier: 'own_pdf', scopeKey: '', status: item.status ?? 'extracted_unverified', value: item.value, alternatives: item.alternatives ?? [], captureMethod: 'document', resolvesFactIds: [] })); },
     },
-    chunks: { async search() { return []; } },
+    chunks: { async search() { return vector ?? []; } },
     clauses: { async searchClauses({ documentIds, limit }) { return Object.keys(clauseTexts).filter(id => documentIds.includes(id)).slice(0, limit).map(id => ({ clauseId: `clause-${id}`, documentId: id, page: 1, text: clauseTexts[id], kind: 'clause', sectionPath: [], blockIndexes: [] })); } },
     database: { async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? siblings.map(id => ({ id })) : /SELECT id, case_id/.test(sql) ? [] : ids.map(id => ({ id })); }, async one() { return { case_id: 'c1' }; } },
-    memory: { async embedQuery() { return null; } }, providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
+    memory: { async embedQuery() { embeds += 1; return vector ? [0.1, 0.2] : null; } }, providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
     insurerWording: {
       async planNamesFor({ holdingIds }) { return new Map(holdingIds.map(id => [id, unnamed ? { productName: null, insurerName: null } : { productName: POLICIES[policyOf(id)].name, insurerName: insurers[policyOf(id)] ?? POLICIES[policyOf(id)].insurer }])); },
       async readyFor() { return true; }, async pendingFor() { return false; },
@@ -565,7 +603,7 @@ async function askPorts({ held, question, env = {}, digest = null, history = [],
   await turn.run((name, data) => events.push([name, data]));
   const answer = events.find(([name]) => name === 'answer')?.[1];
   assert.ok(answer, JSON.stringify(events));
-  return { answer, text: answer.answer, shown: JSON.stringify(answer), meta: events.find(([name]) => name === 'meta')[1], read, calls: inputs.length, inputs, sent: JSON.stringify(inputs), logged };
+  return { answer, text: answer.answer, shown: JSON.stringify(answer), meta: events.find(([name]) => name === 'meta')[1], read, calls: inputs.length, inputs, sent: JSON.stringify(inputs), logged, embeds };
 }
 test('X34 the digest step reads only running policies, and never runs for a missing sum insured', async () => {
   const cataract = { question: 'What is the cataract waiting period?', topic: 'specific_waiting', quote: 'Cataract waiting period is 24 months.' };
@@ -673,10 +711,17 @@ test('X59 the other part of a question is said to be unanswered, unless code ans
 
 const X45 = ['What if I do not pay my premium?', 'How do I pay my premium?', 'When do I pay my premium?', 'What does sum insured mean?'].map(question => base(`X45 ${question}`,
   home(question.includes('premium') ? { D: [run, premium(1_230_000)], N: [run] } : GAP_HELD, { mode: 'cite', wording: () => 'If the premium is not paid by the due date the policy lapses after the grace period.\nSum insured means the maximum amount the insurer pays in a policy year.\nPremium is paid online or at a branch on the due date.' }), question));
-test('X45 a question that only mentions the premium or sum insured keeps its answer unless it shows an amount', async () => {
+test('X45 a question that only mentions the premium or sum insured gains a line per policy and keeps its wording quote', async () => {
   for (const key of X45) {
-    const row = await pair(key);
-    if (/\d,\d{2}/.test(JSON.stringify([row.was.answer, row.was.card]))) amountsNamed(row.now); else assertBase(row);
+    const { now, was } = await pair(key);
+    const [holder, other, amount] = key.includes('premium') ? ['D', 'N', '12,300'] : ['R', 'M', '4,00,000'];
+    onlyOn(now, holder, amount);
+    // A wording quote both policies share also ends in "<other>:", so only one of its lines has to say "not read".
+    assert.ok(linesNaming(now, other).some(line => NOT_READ.test(line)), `${key}: ${now.text}`);
+    const quotes = was.answer.match(/"[^"]+"/g);
+    assert.ok(quotes?.length > 0, `control: ${was.answer}`);
+    for (const quote of quotes) assert.ok(now.text.includes(quote) && now.text.indexOf(amount) < now.text.indexOf(quote), `${key}: ${quote} is not under the policy lines: ${now.text}`);
+    assert.equal(answerPrompts(now).length, 0, `${key}: an answer model ran`);
   }
 });
 
@@ -690,7 +735,7 @@ test('X46 a value no policy holds is said to be not read', async () => {
   }
 });
 
-test('X47 a model answer with an amount in its words, its quote or its fact is replaced by the per-policy answer', async () => {
+test('X47 a missing sum insured is answered by code, whatever a model would have said', async () => {
   const question = 'What is my sum insured for hospitalisation?';
   const plainLine = () => 'The sum insured is restored once in a policy year after it is used up.';
   const cases = {
@@ -698,30 +743,30 @@ test('X47 a model answer with an amount in its words, its quote or its fact is r
     quote: [() => 'The sum insured falls by Rs 900 after each claim.', input => said('The wording says how it falls after a claim.', [lineIn(input, 'falls')])],
     digits: [() => 'The sum insured of 4,00,000 is restored once in a policy year.', input => said('It is restored once in a policy year.', [lineIn(input, 'restored')])],
     fact: [null, input => said('Your schedule prints it.', [lineIn(input, '4,00,000')])],
+    kept: [plainLine, input => said('It comes back one time each year.', [lineIn(input, 'restored')])],
   };
   for (const [name, [wording, reply]] of Object.entries(cases)) {
     const now = await askPorts({ held: GAP_HELD, question, wording, reply });
-    assert.equal(now.answer.model_status, 'schedule_value_gap', `${name}: ${now.text}`);
-    assert.equal(now.calls, 1, name);
-    amountsNamed(now);
-    assert.ok(NOT_READ.test(now.text) && now.text.includes('4,00,000'), `${name}: ${now.text}`);
-    assert.ok(!/restored|falls by|five lakh/.test(now.shown), `${name}: ${now.shown}`);
+    assert.equal(answering(now).length, 0, `${name}: an answer model ran`);
+    for (const line of now.text.split('\n').filter(line => /\d,\d|\blakh|\bcrore/i.test(line))) assert.match(line, /Ravuna Protect|Morvane Health Plus/, `${name}: ${now.text}`);
+    assert.ok(linesNaming(now, 'R').some(line => line.includes('4,00,000')), `${name}: ${now.text}`);
+    assert.ok(linesNaming(now, 'M').some(line => NOT_READ.test(line)), `${name}: ${now.text}`);
+    for (const part of ['five lakh', 'how it falls after', 'Your schedule prints it', 'comes back one time']) assert.ok(!now.shown.includes(part), `${name}: ${now.shown}`);
   }
   const other = await askPorts({ held: { R: [run, sumOf('R'), limitOf('R')], M: [run] }, question: 'What is my sum insured and is ambulance covered?', reply: input => said('Your schedule prints it.', [lineIn(input, '7,500')]) });
-  assert.equal(other.answer.model_status, 'schedule_value_gap', `another amount: ${other.text}`);
-  const kept = await askPorts({ held: GAP_HELD, question, wording: plainLine, reply: input => said('It is restored once in a policy year.', [lineIn(input, 'restored')]) });
-  assert.equal(kept.answer.answer_source, 'model', 'control: an answer without an amount is served');
+  assert.equal(answering(other).length, 0, `another amount: ${other.text}`);
+  assert.ok(!other.shown.includes('Your schedule prints it'), other.text);
 });
 
-test('X48 the digest and bundle answers are checked for a missing sum insured too', async () => {
+test('X48 the digest and bundle steps do not run for a missing sum insured', async () => {
   const quote = 'The sum insured for hospitalisation is Rs 4,00,000.';
   const digest = await askPorts({ held: GAP_HELD, question: 'What is my sum insured for hospitalisation?', digest: { topic: 'sum_insured', quote }, reply: input => said(quote, [lineIn(input, quote)]) });
-  assert.equal(digest.calls, 1);
+  assert.equal(answering(digest).length, 0, 'digest: an answer model ran');
   assert.notEqual(digest.meta.retrieval_mode, 'digest');
   amountsNamed(digest);
   assert.match(digest.text, NOT_READ);
   const bundle = await askPorts({ held: GAP_HELD, question: 'Sum insured?', env: { CHAT_ANSWER_BUNDLE_ENABLED: 'true' }, reply: (input, task) => (task === 'chat_answer_bundle' ? { status: 'extracted_unverified', lines: input.payload.items.map(item => ({ item: item.item_id, connective: null })) } : said('x', [])) });
-  assert.ok(bundle.logged.some(event => event.event === 'chat_bundle_answer' && event.outcome === 'served'), `control: ${JSON.stringify(bundle.logged)}`);
+  assert.equal(answering(bundle).length, 0, 'bundle: an answer model ran');
   amountsNamed(bundle);
   assert.match(bundle.text, NOT_READ);
 });
@@ -837,7 +882,6 @@ test('X57 a policy is named by the person\'s words or by the routed question', a
 });
 
 test('X58 a name that is part of a running policy\'s name does not name the ended one', async () => {
-  const { holdingsNamedApart } = await import('../src/features/insurance-rules/named-holding.js');
   const named = (text, ended, running) => holdingsNamedApart({ text, candidates: ['e'], others: ['r'], names: new Map([['e', ended], ['r', running]]) });
   assert.deepEqual(named('Is it covered in Arogya Plus?', { productName: 'Arogya', insurerName: 'A One' }, { productName: 'Arogya Plus', insurerName: 'B Two' }), []);
   assert.deepEqual(named('Is it covered in Star Health Shield?', { productName: 'Old Cover', insurerName: STAR }, { productName: 'Star Health Shield', insurerName: 'B Two' }), []);
@@ -866,6 +910,348 @@ test('X55 a value the ended policy could not serve does not stop the bundle answ
   const outcome = now.logged.find(event => event.event === 'chat_bundle_answer')?.outcome;
   assert.ok(outcome && outcome !== 'conflict', `${outcome}`);
 });
+
+// Redesign rows (T1): when an ended and a running policy answer together, or one policy lacks a value another holds, code writes one named line per policy.
+const answering = result => result.inputs.filter(item => item.task !== 'intent_classify');
+// The harness keeps prompts, not tasks; only the router's prompt names canonical_question.
+const answerPrompts = result => result.sent.filter(prompt => !prompt.includes('canonical_question'));
+const amountIn = (text, amount) => new RegExp(`(?<![\\d,])${amount}(?!\\d|,\\d)`).test(text);
+const noAmount = (result, amount) => assert.ok(!amountIn(result.shown, amount), `${amount} is shown: ${result.text}`);
+// One line of the answer holds the amount, and that line names its policy.
+function onlyOn(result, id, amount) {
+  const lines = result.text.split('\n').filter(line => amountIn(line, amount));
+  assert.equal(lines.length, 1, `${amount} is on ${lines.length} lines: ${result.text}`);
+  assert.ok(lines[0].includes(POLICIES[id].name), `the ${amount} line does not name ${POLICIES[id].name}: ${result.text}`);
+}
+const K_LEFT = LEFT(POLICIES.K.name, '5 March 2025', 'Morvane Health Plus');
+const K_ENDED = ENDED(POLICIES.K.name, '5 March 2025');
+const KM = { K: [ended('2025-03-05')], M: [run] };
+const unsure = () => ({ status: 'unknown', headline: 'x', answer: 'x', member: null, evidence: [], factsUsed: [] });
+
+for (const question of ['Is maternity covered with a 2000 per day room?', 'Is maternity covered at the end of the waiting period?', 'Is maternity covered if my waiting period expires in March?', 'Mere 2000 ke room me maternity covered hai?']) {
+  // Model quoting only: with the model off, the running policy alone is also told "I could not find" for these questions.
+  test(`R1 "${question}" leaves the ended policy out`, async () => {
+    const { twin, now } = await withTwin(KM, ['M'], question, { mode: 'cite', wording: mat });
+    assert.ok(amountIn(twin.text, '22,000'), `control: ${twin.text}`);
+    noAmount(now, '11,000');
+    assert.ok(amountIn(now.text, '22,000'), now.text);
+    holds(now, K_LEFT);
+  });
+}
+
+const R2_REPLIES = {
+  'cites K': input => said('It is covered up to Rs 11,000.', [lineIn(input, '11,000')]),
+  'cites M': input => said('It is covered up to Rs 22,000.', [lineIn(input, '22,000')]),
+  'cites nothing': () => said('It is covered up to Rs 11,000.', []),
+  'names K, cites M': input => said('Karvi Shield Plus covers it up to Rs 22,000.', [lineIn(input, '22,000')]),
+};
+for (const question of ['Was maternity covered in 2025?', 'Was maternity covered under my old policy?', 'Was maternity covered under my expired policy?']) {
+  for (const [name, reply] of Object.entries(R2_REPLIES)) test(`R2 "${question}" model ${name}: both amounts named, no answer model`, async () => {
+    const now = await askPorts({ held: KM, question, wording: mat, reply: (input, task) => (task === 'intent_classify' ? {} : reply(input)) });
+    onlyOn(now, 'K', '11,000');
+    onlyOn(now, 'M', '22,000');
+    holds(now, K_ENDED);
+    assert.equal(answering(now).length, 0, 'an answer model ran');
+  });
+}
+
+for (const mode of ['off', 'cite']) test(`R3 ${mode} only the ended policy holds the limit: it is named and the other is not read`, async () => {
+  const now = await ask(home({ K: [ended('2025-03-05'), limitOf('K')], M: [run] }, { mode, wording: ROOM }), 'Is ambulance covered under my old policy?');
+  same3(now);
+  onlyOn(now, 'K', '1,500');
+  assert.ok(linesNaming(now, 'M').some(line => NOT_READ.test(line)), now.text);
+  holds(now, K_ENDED);
+});
+
+const R4_ASK = 'Is maternity covered, my policy ended?';
+const R4_SIBLINGS = ['doc_booklet', 'doc_hold-k', 'doc_hold-m'];
+const BOOKLET = 'Maternity expenses are covered up to Rs 9,900 as this booklet prints.';
+test('R4 own clauses of both policies are shown, each named', async () => {
+  const now = await askPorts({ held: KM, question: R4_ASK, siblings: ['doc_hold-k', 'doc_hold-m'], clauseTexts: { 'doc_hold-k': mat('K'), 'doc_hold-m': mat('M') }, reply: unsure });
+  onlyOn(now, 'K', '11,000');
+  onlyOn(now, 'M', '22,000');
+  holds(now, K_ENDED);
+});
+test('R4 an unlinked booklet alone: its amount is not shown', async () => {
+  const now = await askPorts({ held: KM, question: R4_ASK, siblings: R4_SIBLINGS, clauseTexts: { doc_booklet: BOOKLET }, reply: unsure });
+  noAmount(now, '9,900');
+});
+
+test('R5 a history question through the digest is answered by code', async () => {
+  const quote = 'Cataract waiting period is 24 months.';
+  const through = held => askPorts({ held, question: 'What was the cataract waiting period under my old policy?', digest: { topic: 'specific_waiting', quote }, reply: (input, task) => (task === 'intent_classify' ? {} : said(quote, [lineIn(input, quote)])) });
+  assert.equal((await through({ K: [run], M: [run] })).meta.retrieval_mode, 'digest', 'control: running policies are answered from the digest');
+  const now = await through(KM);
+  assert.equal(answering(now).length, 0, `an answer model ran: ${answering(now).map(item => item.task)}`);
+  assert.notEqual(now.meta.retrieval_mode, 'digest', now.text);
+  holds(now, K_ENDED);
+});
+test('R5 a history question through the bundle is answered by code', async () => {
+  const room = amountMinor => fact('room_rent_limit', { amountMinor });
+  const through = (kState, question) => askPorts({ held: { K: [kState, room(400_000)], M: [run, room(600_000)] }, question, env: { CHAT_ANSWER_BUNDLE_ENABLED: 'true' },
+    reply: (input, task) => (task === 'chat_answer_bundle' ? { status: 'extracted_unverified', lines: input.payload.items.map(item => ({ item: item.item_id, connective: null })) } : {}) });
+  // No history wording reaches the bundle on 20f2bc9, so the control asks the plain question.
+  assert.ok(answering(await through(run, 'What is my room rent limit?')).some(item => item.task === 'chat_answer_bundle'), 'control: the bundle step is on');
+  const now = await through(ended('2025-03-05'), 'What was the room rent limit under my old policy?');
+  assert.equal(answering(now).length, 0, `an answer model ran: ${answering(now).map(item => item.task)}`);
+  onlyOn(now, 'K', '4,000');
+  onlyOn(now, 'M', '6,000');
+  holds(now, K_ENDED);
+});
+
+const passage = id => ({ id: 'chunk-v', scope: 'own_pdf', sourceRef: 'clause:v', holdingId: holdingId(id), sourceDocumentId: `doc_hold-${id.toLowerCase()}`, page: 1, text: 'Maternity was noted on this page.', score: 0.9 });
+test('R6 a vector passage does not hide the wording that answers, and nothing is embedded', async () => {
+  const control = await askPorts({ held: { K: [run], M: [run] }, question: MAT, wording: mat, vector: [passage('M')], reply: unsure });
+  assert.ok(control.embeds > 0, 'control: a running household embeds the question');
+  const now = await askPorts({ held: KM, question: 'Was maternity covered under my old policy?', wording: mat, vector: [passage('M')], reply: unsure });
+  assert.equal(now.embeds, 0, 'the question was embedded');
+  onlyOn(now, 'K', '11,000');
+  onlyOn(now, 'M', '22,000');
+});
+
+const NO_SUM_K = { K: [run], M: [run, sumOf('M')] };
+for (const question of ['Kitna sum insured hai mera?', 'What is my sum insured for hospitalisation?']) {
+  for (const spelling of ['10L', '10 L', '1 Cr', '10 laakh', '500 thousand', '25,00,000', '1000000', '1M', 'ten lakh', 'das lakh', 'half a million', '\u0967\u0966 \u0932\u093e\u0916']) {
+    test(`R7 "${question}" model says ${spelling}: the reply never appears`, async () => {
+      const sentence = `Your sum insured is ${spelling}.`;
+      const now = await askPorts({ held: NO_SUM_K, question, wording: () => 'The sum insured is restored once in a policy year after it is used up.', reply: (input, task) => (task === 'intent_classify' ? {} : said(sentence, [lineIn(input, 'restored')])) });
+      assert.ok(!now.shown.includes(sentence), `the reply is shown: ${now.text}`);
+      notRead(now, 'K');
+      onlyOn(now, 'M', '10,00,000');
+    });
+  }
+}
+
+for (const mode of ['off', 'cite', 'unknown', 'failure', 'schema']) test(`R8 ${mode} sum insured and premium: each is held or not read, with no call`, async () => {
+  const now = await ask(home(NO_SUM_K, { mode }), 'What is my sum insured and premium?');
+  same3(now);
+  notRead(now, 'K');
+  onlyOn(now, 'M', '10,00,000');
+  assert.ok(now.text.split('\n').some(line => /not read .*premium/.test(line)), now.text);
+  assert.equal(now.calls, 0);
+});
+
+const INSTALMENTS = () => 'Premium may be paid in instalments. A charge of Rs 50 applies for each part.';
+const INSTALMENT_HELD = { K: [run], M: [run, premium(1_230_000)] };
+const INSTALMENT_ASK = 'Can I pay my premium in instalments?';
+function instalmentsShown(result) {
+  const quoted = result.text.split('\n').filter(line => line.includes('paid in instalments'));
+  assert.ok(quoted.length > 0, `the instalment line is not quoted: ${result.text}`);
+  for (const id of ['K', 'M']) assert.ok(quoted.some(line => line.includes(POLICIES[id].name)), `the quote does not name ${POLICIES[id].name}: ${result.text}`);
+  assert.ok(linesNaming(result, 'K').some(line => NOT_READ.test(line)), result.text);
+}
+test('R9 off the instalment line is quoted and the policy with no premium is not read', async () => {
+  const now = await ask(home(INSTALMENT_HELD, { wording: INSTALMENTS }), INSTALMENT_ASK);
+  same3(now);
+  instalmentsShown(now);
+});
+test('R9 cite the instalment line is quoted and no answer model runs', async () => {
+  const now = await askPorts({ held: INSTALMENT_HELD, question: INSTALMENT_ASK, wording: INSTALMENTS, reply: (input, task) => (task === 'intent_classify' ? {} : said('Yes, in parts.', [lineIn(input, 'instalments')])) });
+  instalmentsShown(now);
+  assert.equal(answering(now).length, 0, 'an answer model ran');
+});
+
+const CARE_HELD = { Z: [ended('2025-03-05')], M: [run] };
+const dayCare = id => `Day care treatment, intensive care and home care are payable up to Rs ${POLICIES[id].maternity} under this policy.`;
+for (const question of ['Is day care treatment covered?', 'Is intensive care covered?', 'Is home care covered?', 'Is the care at home covered?']) test(`R10 "${question}" uses the running policy only`, async () => {
+  const now = await ask(home(CARE_HELD, { wording: dayCare }), question);
+  same3(now);
+  holds(now, LEFT('Care', '5 March 2025', 'Morvane Health Plus'));
+  noAmount(now, '88,000');
+});
+for (const question of ['Is day care covered under my Care policy?', 'Is day care covered under my care plan?', 'Is day care covered in Care Health?']) test(`R10 "${question}" keeps the ended plan`, async () => {
+  const now = await ask(home(CARE_HELD, { wording: dayCare }), question);
+  same3(now);
+  holds(now, ENDED('Care', '5 March 2025'));
+  without(now, [NOT_USED]);
+});
+
+for (const [id, sentence, served] of [['Z', 'Cataract surgery is covered as a day care treatment.', true], ['Z', 'Care given in a day centre is described in the wording.', true], ['Y', 'Your health shield covers ambulance.', true], ['Z', 'Your Care policy covers ambulance.', false]]) {
+  test(`R11 "${sentence}" is ${served ? 'served' : 'dropped'} beside the ended ${POLICIES[id].name}`, async () => {
+    const now = await askPorts({ held: { [id]: [ended('2025-03-05')], M: [run] }, question: AMB, wording: amb, reply: (input, task) => (task === 'intent_classify' ? {} : said(sentence, [lineIn(input, '2,500')])) });
+    if (served) {
+      assert.equal(now.answer.answer_source, 'model', `${now.answer.model_status}: ${now.text}`);
+      assert.ok(now.text.includes(sentence), now.text);
+    } else {
+      assert.equal(now.answer.model_status, 'left_out_policy_named', now.text);
+      assert.ok(!now.shown.includes(sentence), now.text);
+    }
+  });
+}
+
+const UNLINKED_LINE = 'A document you uploaded with these policies has a line about this. I did not use it, because it is not linked to a running policy and I cannot tell which policy it belongs to.';
+const r12 = (siblings, clauseTexts) => askPorts({ held: KM, question: MAT, siblings, clauseTexts, reply: unsure });
+test('R12 a booklet that prints maternity is not quoted and the answer says so', async () => {
+  const now = await r12(R4_SIBLINGS, { doc_booklet: BOOKLET });
+  noAmount(now, '9,900');
+  holds(now, UNLINKED_LINE);
+});
+test('R12 no booklet: no such line', async () => {
+  without(await r12(['doc_hold-k', 'doc_hold-m'], {}), ['A document you uploaded']);
+});
+test('R12 the running policy\'s own clause is found: no such line', async () => {
+  const now = await r12(R4_SIBLINGS, { doc_booklet: BOOKLET, 'doc_hold-m': mat('M') });
+  noAmount(now, '9,900');
+  assert.ok(amountIn(now.text, '22,000'), `control: the own clause is shown: ${now.text}`);
+  without(now, ['A document you uploaded']);
+});
+
+// The pre-existing-disease rows: a family where the mother's diabetes is declared, and each policy that holds a wait holds a different one.
+const PED_ENV = { ...ENV, CHAT_PED_CONTEXT_ENABLED: 'true' };
+const wait = days => fact('waiting_ped', { days });
+const sickFamily = ids => ({
+  members: [{ id: 'm-self', relationship: 'self', display_name: 'Ravi Verma' }, { id: 'm-mother', relationship: 'mother', display_name: 'Sunita Verma' }],
+  rowsByHolding: Object.fromEntries(ids.map(id => [holdingId(id), ['self', 'mother'].map((relation, index) => ({ id: `row-${id}-${relation}`, holdingId: holdingId(id), memberId: `m-${relation}`, state: 'confirmed', page: 1 + index, insuredSince: null, listedConditions: null }))])),
+  declarations: [{ id: 'decl-mother', memberId: 'm-mother', kind: 'pre_existing_disease', label: 'Diabetes Mellitus', declaredToInsurer: true }],
+  memoryFacts: { async listCurrent() { return { facts: [] }; } },
+});
+const sick = held => home(held, { household: sickFamily(Object.keys(held)), env: PED_ENV });
+// The wait of an ended policy stands on its own line, and no date of future cover is worked out.
+function endedWait(result) {
+  assert.doesNotMatch(result.shown, /covered from/i, result.text);
+  onlyOn(result, 'K', '1111');
+}
+for (const question of ['Was diabetes covered in my old policy?', 'Is my mother\'s diabetes covered in my old policy?']) test(`R13 "${question}" gives the ended policy's wait on its line`, async () => {
+  const now = await ask(sick({ K: [ended('2025-03-05'), wait(1111)], M: [run] }), question);
+  same3(now);
+  endedWait(now);
+  assert.ok(linesNaming(now, 'M').some(line => NOT_READ.test(line)), now.text);
+  holds(now, K_ENDED);
+});
+test('R13 "Is diabetes covered?" keeps today\'s block, from the running policy\'s wait only', async () => {
+  const now = await ask(sick({ K: [ended('2025-03-05'), wait(1111)], M: [run, wait(999)] }), 'Is diabetes covered?');
+  same3(now);
+  assert.match(now.text, /PED wait 999 days, covered from/, now.text);
+  noAmount(now, '1111');
+  holds(now, K_LEFT);
+});
+
+test('R14 values come first, then each policy\'s own clause by name, and the card holds the same clauses', async () => {
+  const clauseTexts = { 'doc_hold-r': 'The sum insured for hospitalisation is restored once in a policy year.', 'doc_hold-m': 'The sum insured for hospitalisation may be raised only at renewal.' };
+  const now = await askPorts({ held: GAP_HELD, question: 'What is my sum insured for hospitalisation?', siblings: ['doc_hold-m', 'doc_hold-r'], clauseTexts, reply: unsure });
+  onlyOn(now, 'R', '4,00,000');
+  assert.ok(linesNaming(now, 'M').some(line => NOT_READ.test(line)), now.text);
+  const lines = now.text.split('\n');
+  const at = part => lines.findIndex(line => line.includes(part));
+  for (const [id, part] of [['R', 'restored once in a policy year'], ['M', 'raised only at renewal']]) {
+    assert.ok(at(part) > at('4,00,000'), `"${part}" is not under the values: ${now.text}`);
+    assert.ok(lines[at(part)].includes(POLICIES[id].name), `"${part}" does not name ${POLICIES[id].name}: ${now.text}`);
+  }
+  for (const [id, part] of [['R', 'restored once in a policy year'], ['M', 'raised only at renewal']]) {
+    assert.ok(now.answer.card.sources.some(source => source.holdingId === holdingId(id) && source.quote.includes(part)), `"${part}" is not on the card: ${JSON.stringify(now.answer.card.sources)}`);
+  }
+});
+test('R14 an own clause for one policy only: the wording quotes stand', async () => {
+  const clauseTexts = { 'doc_hold-r': 'The sum insured for hospitalisation is printed only in my own schedule note.' };
+  const wording = id => `The sum insured for hospitalisation is restored once in a policy year under ${POLICIES[id].name} rules.`;
+  const now = await askPorts({ held: GAP_HELD, question: 'What is my sum insured for hospitalisation?', siblings: ['doc_hold-m', 'doc_hold-r'], clauseTexts, wording, reply: unsure });
+  onlyOn(now, 'R', '4,00,000');
+  for (const id of ['R', 'M']) holds(now, `under ${POLICIES[id].name} rules`);
+  without(now, ['own schedule note']);
+});
+
+const r15 = extra => askPorts({ held: KM, question: R4_ASK, siblings: ['doc_hold-k', 'doc_hold-m'], clauseTexts: { 'doc_hold-m': mat('M') }, reply: unsure, ...extra });
+test('R15 an own clause for one policy, with wording: both policies are quoted', async () => {
+  const now = await r15({ wording: mat });
+  onlyOn(now, 'K', '11,000');
+  onlyOn(now, 'M', '22,000');
+});
+test('R15 an own clause for one policy, no wording: the other has no line read', async () => {
+  const now = await r15({});
+  onlyOn(now, 'M', '22,000');
+  holds(now, `${POLICIES.K.name}: I have not read a line on this in the documents for this policy yet.`);
+});
+
+test('R16 nothing found on a mixed turn: no clarifying question call, and the ended line is there', async () => {
+  const ask16 = held => askPorts({ held, question: 'Was robotic surgery covered under my old policy?', env: { CHAT_CLARIFY_ENABLED: 'true' }, reply: (_input, task) => (task === 'chat_clarify' ? CLARIFY : task === 'intent_classify' ? {} : unsure()) });
+  const control = await ask16({ K: [run], M: [run] });
+  assert.ok(control.inputs.some(item => item.task === 'chat_clarify'), 'control: the clarify call is made for running policies');
+  const now = await ask16(KM);
+  assert.ok(!now.inputs.some(item => item.task === 'chat_clarify'), 'a clarify call was made');
+  holds(now, K_ENDED);
+});
+
+test('R17 two ended policies: the held wait is on its own line with no "covered from"', async () => {
+  const now = await ask(sick({ K: [ended('2025-03-05'), wait(1111)], S: [ended('2024-11-18')] }), 'Is diabetes covered?');
+  same3(now);
+  endedWait(now);
+  holds(now, K_ENDED);
+  holds(now, ENDED(POLICIES.S.name, '18 November 2024'));
+});
+test('R18 a question naming the ended policy gives its wait with no "covered from"', async () => {
+  const now = await ask(sick({ K: [ended('2025-03-05'), wait(1111)], M: [run, wait(999)] }), 'Was diabetes covered under Karvi Shield Plus?');
+  same3(now);
+  endedWait(now);
+  holds(now, K_ENDED);
+});
+const R19 = base('R19', sick({ K: [ended('2025-03-05'), wait(1111)] }), 'Was diabetes covered under Karvi Shield Plus?');
+test('R19 a household with one policy, ended, is unchanged', async () => {
+  const row = await pair(R19);
+  assert.match(row.was.answer, /covered from/i, `control: ${row.was.answer}`);
+  assertBase(row); noLine(row.now);
+});
+
+const F6 = [['false', { ...ENV, CHAT_MULTI_POLICY_ENABLED: 'false' }], ['unset', ENV_UNSET]].flatMap(([flag, env]) => ['off', 'cite']
+  .map(mode => base(`F6 flag ${flag} ${mode}`, home(NO_SUM_K, { mode, env }), SUM)));
+for (const key of F6) test(`${key}: a missing value with the switch off is unchanged`, async () => {
+  const row = await pair(key);
+  assertBase(row); noLine(row.now, key);
+});
+
+// F9: one row for each condition of the branch that stays, so removing it fails a test.
+test('F9 tag edge: a word that only starts with a left-out letter does not name that policy', async () => {
+  const now = await askPorts({ ...TWO_TURNS, unnamed: true, question: MAT, wording: mat, reply: input => said('The Policy Amount for maternity is printed in the wording.', [lineIn(input, '22,000')]) });
+  assert.equal(now.answer.answer_source, 'model', `${now.answer.model_status}: ${now.text}`);
+});
+test('F9 tag inside a tag: a left-out name inside a running name is not the left-out policy', async () => {
+  const now = await askPorts({ held: { X: [ended('2025-03-05')], M: [run] }, question: MAT, wording: mat, reply: input => said('Morvane Health Plus covers it.', [lineIn(input, '22,000')]) });
+  assert.equal(now.answer.answer_source, 'model', `${now.answer.model_status}: ${now.text}`);
+  holds(now, LEFT('Morvane Health', '5 March 2025', 'Morvane Health Plus'));
+});
+const disputed = (factKey, amounts) => amounts.map(amountMinor => fact(factKey, { amountMinor }, { status: 'conflicting', alternatives: [{ amountMinor }] }));
+const disputeOf = factKey => ({ conflictsByHolding: { 'hold-m': [{ id: 'c1', factKey, candidateFactIds: ['fact-hold-m-0', 'fact-hold-m-1'] }] } });
+test('F9 unread: a disputed premium is not also said to be not read', async () => {
+  const held = { K: [run, sumOf('K')], M: [...disputed('premium_total', [1_100_000, 1_300_000]), run] };
+  const now = await ask(home(held, disputeOf('premium_total')), 'What is my sum insured and premium?');
+  same3(now);
+  assert.ok(linesNaming(now, 'M').some(line => /premium/i.test(line)), `control: the dispute is shown: ${now.text}`);
+  without(now, ['I have not read the premium for these policies']);
+});
+test('F9 lined: an other part shown as disputed is not said to be unanswered', async () => {
+  const held = { K: [run, sumOf('K')], M: [...disputed('room_rent_limit', [600_000, 700_000]), run] };
+  const now = await ask(home(held, { mode: 'cite', ...disputeOf('room_rent_limit') }), 'What is my sum insured and room rent limit?');
+  same3(now);
+  assert.ok(linesNaming(now, 'M').some(line => /room rent/i.test(line)), `control: the dispute is shown: ${now.text}`);
+  without(now, ['I have answered only']);
+});
+
+// Pattern rows: which words keep an ended policy, and which name a one-word plan.
+const KEEP_WORDS = ['When does my plan end this year?', 'Was maternity covered under my expired policy?', 'my policy has expired', 'When does my policy end?', 'Mera policy kab khatam hoga?', 'expiry of my policy', 'What was the cover last year?',
+  'purani policy mein ambulance tha?', 'Was ambulance covered earlier?', 'Which plans do we have?', 'Will my cover end if I claim?'];
+const DROP_WORDS = ['Is maternity covered with a 2000 per day room?', 'Is maternity covered at the end of the waiting period?', 'Is maternity covered if my waiting period expires in March?', 'Mere 2000 ke room me maternity covered hai?',
+  'Does my policy cover end-stage renal disease?', 'Does my insurance cover end of life care?', 'Does my policy cover end stage kidney failure?', 'Is it covered after my waiting period has expired?', 'Is my 65 year old mother covered?', 'Is my past illness covered?', 'weekend cover', 'Does the waiting period end this year?'];
+for (const [messages, expected] of [[KEEP_WORDS, true], [DROP_WORDS, false]]) {
+  for (const message of messages) test(`P keep=${expected} "${message}"`, () => assert.equal(keepsEndedPolicies({ message, primaryKeys: ['ambulance_limit'] }), expected));
+}
+// A year counts by the ended policy's own period, which the export does not take yet: these go through a whole turn.
+const YEAR_ROWS = [
+  ...['Was it covered in 2025?', 'cover in 2024, was it paid?', 'covered on 05.03.2025?'].map(question => [question, true, ended('2025-03-05')]),
+  ...['What was covered in 1999?', 'cover in 2023?', 'cover in 2026?', 'Is ambulance covered up to Rs 2025?', 'Is ambulance covered up to 2025 rupees?', 'Is ambulance covered under code 20255?'].map(question => [question, false, ended('2025-03-05')]),
+  ['cover in 2024?', true, endDate('2025-03-05')], ['cover in 2023?', false, endDate('2025-03-05')],
+];
+for (const [question, kept, end] of YEAR_ROWS) test(`P year keep=${kept} "${question}" ${end.factKey}`, async () => {
+  const now = await ask(home({ K: [end, limitOf('K')], M: [run, limitOf('M')] }), question);
+  same3(now);
+  holds(now, kept ? K_ENDED : K_LEFT);
+  without(now, [kept ? NOT_USED : HAS_ENDED]);
+});
+
+const CARE_NAMES = new Map([['e', { productName: 'Care', insurerName: 'Care Health' }], ['r', { productName: 'Morvane Health Plus', insurerName: 'Vantrel Assurance' }]]);
+const NAMING = ['Is day care covered under my Care policy?', 'my care plan', 'Care policy cover', 'Your Care policy covers it.', 'Is it in Care Health?', 'meri care policy'];
+const NOT_NAMING = ['Is day care treatment covered?', 'Is intensive care covered?', 'home care', 'the care at home', 'my health care policy', 'critical care plan', 'day care plan', 'Care given in a day centre', 'Is it covered under Care?'];
+for (const [texts, expected] of [[NAMING, ['e']], [NOT_NAMING, []]]) {
+  for (const text of texts) test(`P names=${expected.length > 0} "${text}"`, () => assert.deepEqual(holdingsNamedApart({ text, candidates: ['e'], others: ['r'], names: CARE_NAMES }), expected));
+}
 
 // KNO353_CAPTURE_BASE=1 rewrites the fixture. It refuses unless the product code is exactly that of the base commit, so a later change cannot become its own base.
 if (capturing) {
