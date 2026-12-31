@@ -63,9 +63,6 @@ const gap = (row, mode, what) => ({ todo: `KNO-352 ${row} ${mode}: ${what}` });
 const GAPS = {
   'P1 cite': 'the model answer quotes one policy without naming it and leaves the other policy out',
   'P3 cite': 'the model answer quotes one policy without naming it and leaves the other policy out',
-  'P4 off': 'the ended policy wording is quoted beside the running one with nothing saying it ended',
-  'P4 cite': 'only the ended policy wording is quoted, without its name or that it ended, and the running policy is left out',
-  'P5 cite': 'the answer is the other policy amount with no policy named and nothing saying the first one was not read',
 };
 const row = (id, title, body) => {
   for (const mode of Object.keys(MODES)) test(`${id} ${mode}: ${typeof title === 'function' ? title(mode) : title}`, GAPS[`${id} ${mode}`] ? gap(id, mode, GAPS[`${id} ${mode}`]) : {}, t => body(t, mode));

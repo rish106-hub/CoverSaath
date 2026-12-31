@@ -25,6 +25,14 @@ export const topicName = key => TOPIC_NAME[key] ?? 'this';
 // should_buy_switch) and drop the whole answer, so these keys print a statement name instead (W5, V08 F4 repro q141 / p035 / x034).
 // tests/chat-answer-fact-lines.test.mjs fails when a registry label would be dropped and has no entry here. FOR LEGAL REVIEW: user-facing wording.
 export const FACT_LINE_NAME = Object.freeze({ free_look_period: 'Free look period:', declared_other_cover: 'Other health cover declared:' });
+/** One clause of the person's own document. `tag`: whose it is, in a household with two or more policies (KNO-353). */
+export function clauseLine(clause) {
+  const quote = String(clause.window ?? clause.text).replace(/\s+/g, ' ').slice(0, 300);
+  const place = clause.page ? ` (page ${clause.page})` : '';
+  const docName = clause.documentKind === 'policy_schedule' ? 'policy schedule' : 'policy wording';
+  const whose = clause.tag ? `${clause.tag}: ` : '';
+  return clause.excluded ? `${whose}Your ${docName} excludes this${place}: ${quote}` : `${whose}From your ${docName}${place}: ${quote}`;
+}
 const topicList = keys => [...new Set(keys.map(topicName))];
 
 /** The answer while the insurer's wording for the confirmed plan is still being fetched (FOR LEGAL REVIEW: user-facing wording). */
@@ -108,12 +116,7 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         // Same slot as the pending line: the insurer's wording could not be asked for, so the turn must not claim it was searched.
         lines.push(WORDING_UNAVAILABLE_TEXT);
       } else if (clauses.length > 0) {
-        for (const clause of clauses.slice(0, 3)) {
-          const quote = String(clause.window ?? clause.text).replace(/\s+/g, ' ').slice(0, 300);
-          const place = clause.page ? ` (page ${clause.page})` : '';
-          const docName = clause.documentKind === 'policy_schedule' ? 'policy schedule' : 'policy wording';
-          lines.push(clause.excluded ? `- Your ${docName} excludes this${place}: ${quote}` : `- From your ${docName}${place}: ${quote}`);
-        }
+        for (const clause of clauses.slice(0, 3)) lines.push(`- ${clauseLine(clause)}`);
         if (missingTopics.length > 0) lines.push('- Some of what you asked is not printed in your policy documents.');
       } else if (insurerSearched) {
         // Nothing in the person's documents or the insurer's wording answers: say so plainly. Only code-owned topic names are used, never user words (W4).

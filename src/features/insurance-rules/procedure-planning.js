@@ -34,6 +34,18 @@ function policyStartMs(facts) {
   return { ms: null, fact: null };
 }
 
+/**
+ * One plan per policy, joined for the card and the `computed` field: every check says whose terms it used. A split of the bill belongs to one
+ * policy, so `summary` stays only when there is one plan. `plans` and `tags`: Map<holdingId, plan | plan tag>.
+ */
+export function joinPlans(plans, tags) {
+  const list = [...plans.values()];
+  return Object.freeze({
+    version: PLANNING_VERSION, checks: Object.freeze([...plans].flatMap(([id, plan]) => plan.checks.map(check => ({ ...check, detail: `${tags.get(id)}: ${check.detail}` })))),
+    summary: list.length === 1 ? list[0].summary : null, missingInputs: Object.freeze([...new Set(list.flatMap(plan => plan.missingInputs))]), factIds: Object.freeze([...new Set(list.flatMap(plan => plan.factIds))]),
+  });
+}
+
 // insuredSince: { date } the member's printed continuous-cover date. Like the PED rule (ped-waiting.js), only the pre-existing wait counts from it;
 // the initial and procedure-specific waits always count from the policy start.
 export function planProcedure({ facts = {}, procedure = {}, insuredSince = null } = {}) {
