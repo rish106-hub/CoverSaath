@@ -1098,7 +1098,7 @@ for (const [id, sentence, served] of [['Z', 'Cataract surgery is covered as a da
   });
 }
 
-const UNLINKED_LINE = 'A document you uploaded with these policies has a line about this. I did not use it, because it is not linked to a running policy and I cannot tell which policy it belongs to.';
+const UNLINKED_LINE = 'A document you uploaded with these policies has a line about this. I did not use it, because it is not linked to any policy and I cannot tell which one it belongs to.';
 const r12 = (siblings, clauseTexts) => askPorts({ held: KM, question: MAT, siblings, clauseTexts, reply: unsure });
 test('R12 a booklet that prints maternity is not quoted and the answer says so', async () => {
   const now = await r12(R4_SIBLINGS, { doc_booklet: BOOKLET });

@@ -123,7 +123,7 @@ function dedupeInputs(inputs) {
  *   members: [{ id, relation, names }]   rows: holding_members rows of holdingIds   declarations: owner declarations   disputeFacts: current dispute facts
  *   facts: resolved facts with holdingId   conflictKeys: Set of fact keys in conflict   today: ISO day
  */
-export function buildPedContext({ message, resolved, members = [], rows = [], declarations = [], disputeFacts = [], facts = [], conflictKeys = new Set(), holdingIds = [], today } = {}) {
+export function buildPedContext({ message, resolved, members = [], rows = [], declarations = [], disputeFacts = [], facts = [], conflictKeys = new Set(), holdingIds = [], today, tags = new Map() } = {}) {
   const hits = Array.isArray(resolved?.hits) ? resolved.hits : [];
   // R12: a relation word that no household member has ("bhai" with no sibling) must not invent a person.
   if (hits.length > 0 && hits.every(hit => hit.memberId === null) && !hits.some(hit => members.some(member => member.relation === hit.relation))) return null;
@@ -158,7 +158,8 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
   const knownLines = [];
   let conditionLineCount = 0;
   let serial = 0;
-  const addLine = (text, extra = {}) => { serial += 1; const line = { id: `${PED_TRACE_ID}:${serial}`, text, page: extra.page ?? null, holdingId: extra.holdingId ?? null }; lines.push(line); return line; };
+  const whose = holdingId => (tags.has(holdingId) ? `${tags.get(holdingId)}: ` : '');
+  const addLine = (text, extra = {}) => { serial += 1; const line = { id: `${PED_TRACE_ID}:${serial}`, text: `${whose(extra.holdingId)}${text}`, page: extra.page ?? null, holdingId: extra.holdingId ?? null }; lines.push(line); return line; };
   const holdingOfRow = row => row?.holdingId ?? holdingIds[0] ?? null;
   const who = member => `${labelOfRelation(member.relation)} (${member.names?.[0] ?? ''})`;
   const rememberMember = (member, row, declaration) => {
@@ -195,7 +196,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     const line = addLine(`${who(member)}: ${condition.label} - ${phrase}.`, { page: row?.page, holdingId: row?.holdingId });
     conditionItems.push({ kind: 'waiting_period', text: phrase, ref: line.id, ruleResultId: result.ruleResultId });
     lineRules.push({ result, asUnknown: asUnknown(result) });
-    knownLines.push({ strict, result, label: condition.label, listed: condition.listedRow !== null, who: who(member) });
+    knownLines.push({ strict, result, label: condition.label, listed: condition.listedRow !== null, who: `${whose(row?.holdingId)}${who(member)}` });
     flags.known = true;
     if (result.state !== 'served') flags.notServed = true;
     if (result.state === 'not_declared') flags.needsLegal = true;

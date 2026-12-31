@@ -56,16 +56,22 @@ export function keepsEndedPolicies({ message, primaryKeys, periods = [] }) {
 export const leftOutLine = ({ tag, endIso, runningTags }) => `${tag} is not used in this answer: the document I read says it ended on ${dayText(endIso)}. If you renewed it, add the new policy document. This answer is about ${runningTags.join(' and ')}.`;
 
 /** FOR LEGAL REVIEW: the last line of a code answer that covers only part of the question. `names`: "sum insured", "premium". */
-export const answeredOnlyLine = names => `I have answered only the ${names.join(' and ')} here. I did not find a line that answers the rest of your question.`;
+export const answeredOnlyLine = (names, { found = false } = {}) => `I have answered only the ${names.join(' and ')} here.${found ? '' : ' I did not find a line that answers the rest of your question.'}`;
 
 /** FOR LEGAL REVIEW: the line for an ended policy the answer does use. */
 export const endedLine = ({ tag, endIso }) => `${tag} has ended: the document I read says it ended on ${dayText(endIso)}.`;
 
 /** FOR LEGAL REVIEW: after a not-found answer, when a file of the case that belongs to no policy prints a line on the topic. */
-export const NOT_SEARCHED_LINE = 'A document you uploaded with these policies has a line about this. I did not use it, because it is not linked to a running policy and I cannot tell which policy it belongs to.';
+export const NOT_SEARCHED_LINE = 'A document you uploaded with these policies has a line about this. I did not use it, because it is not linked to any policy and I cannot tell which one it belongs to.';
 
 /** FOR LEGAL REVIEW: beside own-document clauses of the other policies in scope. */
 export const noClauseLine = tag => `- ${tag}: I have not read a line on this in the documents for this policy yet.`;
+
+/** FOR LEGAL REVIEW: a search of a policy's documents failed while another worked. */
+export const notSearchedLine = tags => `I could not search the documents for ${tags.join(' and ')} just now, so this answer may miss a line there. Please ask again in a few minutes.`;
+
+/** FOR LEGAL REVIEW: a planning question never works out a date or a cost from a policy that has ended. */
+export const endedPlanLine = tag => `${tag}: I have not compared your plan with this policy, because it has ended.`;
 
 const HISTORY_SEARCH_WORDS = /(?<![\p{L}\p{N}])(?:old|older|former|past|previous|earlier|expired|lapsed|ended|discontinued|pichl[aei]|puraa?n[aei]|last\s+(?:year|policy|plan)|(?:in\s+)?(?:199\d|20\d{2}))(?![\p{L}\p{N}])/giu;
 /** The question without the words that only say which policy is meant. For search in a turn that already keeps ended policies; never shown. */
