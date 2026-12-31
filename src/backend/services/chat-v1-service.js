@@ -32,7 +32,7 @@ import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insur
 import { normalise } from '../../features/insurer-detection/detect.js';
 import { heldCompareNames, heldCompareText, holdingsNamedApart, isOneWordName, mayNameComparedInsurer, namedHolding, unheldComparedInsurers, withoutPolicyNames } from '../../features/insurance-rules/named-holding.js';
 import { NOT_SEARCHED_LINE, answeredOnlyLine, endedLine, endedPlanLine, endedPolicies, keepsEndedPolicies, leftOutLine, noClauseLine, notSearchedLine, withoutHistoryWords } from '../../features/insurance-rules/ended-policies.js';
-import { UNLINKED_TAG, choiceLabel, sealPrefix, shownHoldings } from '../../features/insurance-rules/policy-seal.js';
+import { UNLINKED_TAG, choiceLabel, opensWithName, sealPrefix, shownHoldings } from '../../features/insurance-rules/policy-seal.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -3115,7 +3115,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ...(modelErrorClass ? { model_error_class: modelErrorClass } : {}),
               facts_used: usedFacts.map(factView),
               sources,
-              card: (privacyLine !== null || notesOwed || seal.prefix !== '') && typeof guarded.card?.answer === 'string' ? { ...guarded.card, answer: withCodeLines(guarded.card.answer), ...(seal.prefix !== '' && typeof guarded.card.headline === 'string' ? { headline: clipHeadline(`${seal.prefix}${guarded.card.headline}`) } : {}) } : guarded.card,
+              card: (privacyLine !== null || notesOwed || seal.prefix !== '') && typeof guarded.card?.answer === 'string' ? { ...guarded.card, answer: withCodeLines(guarded.card.answer), ...(seal.prefix !== '' && typeof guarded.card.headline === 'string' && !opensWithName(guarded.card.headline, holdingTags) ? { headline: clipHeadline(`${seal.prefix}${guarded.card.headline}`) } : {}) } : guarded.card,
               computed: plan ? { version: plan.version, checks: plan.checks.map(check => ({ id: check.id, status: check.status, detail: check.detail, fact_ids: check.factIds })), summary: plan.summary, missing_inputs: plan.missingInputs } : null,
               open_conflicts: context.conflicts.filter(item => byKey.has(item.factKey)).map(item => ({ conflict_id: item.id, fact_key: item.factKey, holding_id: item.holdingId })),
               audio_retained: audioDocumentId !== null, created_at: clock().toISOString(),
