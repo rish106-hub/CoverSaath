@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createOfflineChat } from '../../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../../scripts/live-run/v08-offline.mjs';
-import { createChatV1Service } from '../../src/backend/services/chat-v1-service.js';
+import { createChatV1Service, holdingsOfWordingDocuments } from '../../src/backend/services/chat-v1-service.js';
 import { markHouseholdIdentifiers } from '../../src/features/ai-analysis/privacy-evidence-gate.js';
 
 const POLICIES = {
@@ -106,4 +106,4 @@ async function askPorts({ held, question, env = {}, digest = null, history = [],
   return { answer, text: answer.answer, shown: JSON.stringify(answer), meta: events.find(([name]) => name === 'meta')[1], read, calls: inputs.length, inputs, sent: JSON.stringify(inputs), logged };
 }
 
-export { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, holdingId, home, limitOf, lineIn, mat, run, said, sumOf };
+export { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, holdingId, holdingsOfWordingDocuments, home, limitOf, lineIn, mat, run, said, sumOf };

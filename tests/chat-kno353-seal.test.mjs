@@ -2,11 +2,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, holdingId, home, lineIn, limitOf, mat, run, said, sumOf } from './helpers/kno353.mjs';
+import { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, holdingId, holdingsOfWordingDocuments, home, lineIn, limitOf, mat, run, said, sumOf } from './helpers/kno353.mjs';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { UNLINKED_TAG, choiceLabel, sealPrefix, shownHoldings } from '../src/features/insurance-rules/policy-seal.js';
 import { holdingsNamedApart } from '../src/features/insurance-rules/named-holding.js';
-import { holdingsOfWordingDocuments } from '../src/backend/services/chat-v1-service.js';
 
 const K0 = ended('2025-03-05'); const DAY = '5 March 2025';
 const K = POLICIES.K.name; const M = POLICIES.M.name;
