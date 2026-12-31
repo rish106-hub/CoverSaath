@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
+import { WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { endedPolicies, keepsEndedPolicies } from '../src/features/insurance-rules/ended-policies.js';
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
@@ -466,11 +467,11 @@ test('X33 clauses of an ended policy filed in the same case are not quoted', asy
 
 test('X35 which questions keep ended policies: words, lists and years, each way', () => {
   const keeps = message => keepsEndedPolicies({ message, primaryKeys: ['ambulance_limit'] });
-  for (const word of ['ended', 'expired', 'lapsed', 'last  year', 'last policy', 'end', 'ends', 'ending', 'expire', 'expires', 'expiry', 'expiring', 'khatam']) {
+  for (const word of ['ended', 'expired', 'lapsed', 'last  year', 'last policy', 'end', 'ends', 'ending', 'expire', 'expires', 'expiry', 'expiring', 'khatam', 'discontinued']) {
     assert.equal(keeps(`Is it ${word.toUpperCase()} now?`), true, word);
     assert.equal(keeps(`Is it x${word}x now?`), false, word);
   }
-  for (const word of ['old', 'former', 'past', 'previous', 'earlier', 'pichla', 'pichle', 'pichli', 'purana', 'purane', 'purani']) {
+  for (const word of ['old', 'former', 'past', 'previous', 'earlier', 'pichla', 'pichle', 'pichli', 'purana', 'purane', 'purani', 'puraana', 'puraane', 'puraani', 'older']) {
     for (const noun of ['policy', 'policies', 'plan', 'plans', 'cover', 'coverage', 'insurance', 'insurer', 'year', 'years', 'saal']) assert.equal(keeps(`my ${word} ${noun}`), true, `${word} ${noun}`);
     assert.equal(keeps(`my ${word} family floater policy`), true, word);
     assert.equal(keeps(`my ${word} one two three policy`), false, word);
@@ -481,7 +482,7 @@ test('X35 which questions keep ended policies: words, lists and years, each way'
     'Which plans do we have?', 'How many policies do I have', 'show me all my policies', 'list our plans', 'cover in 1999?', 'cover in 2025, was it paid?', 'hours 2025', 'covered on 05.03.2025?']) assert.equal(keeps(message), true, message);
   for (const message of ['Is my 65 year old mother covered for cataract?', 'Is my 65-year-old mother\'s cover enough?', '65 years old plan holder', '70 yr old policy holder', '70 yrs old policy holder', '6 month old cover', '18 months old insurance',
     'Will my mother\'s cataract be covered, she is 65 years old, under this plan?', 'Is my past illness covered?', 'Is my previous surgery covered?', 'Was the earlier surgery covered?', 'Is it covered if told to stay?', 'weekend cover',
-    'pasta', 'Rs 2000', 'Rs. 2000', 'INR 2000', '\u20b9 2000', '2000 rupees', '2000 lakh', '2000/-', '2000 crore', '2000.50 rupees', 'code 20255', '2100', 'which policy covers it?']) assert.equal(keeps(message), false, message);
+    'pasta', 'Rs 2000', 'Rs. 2000', 'INR 2000', '\u20b9 2000', '2000 rupees', '2000 lakh', '2000/-', '2000 crore', '2000 crores', '2000 lakhs', '2000 rupee', '2000 rs', '2000 Rs.', '2000 inr', '2000.50 rupees', 'code 20255', '2100', 'which policy covers it?']) assert.equal(keeps(message), false, message);
   for (const key of ['renewal_date', 'end_date', 'policy_period', 'start_date', 'issue_date']) assert.equal(keepsEndedPolicies({ message: 'x', primaryKeys: [key] }), true, key);
 });
 
@@ -502,6 +503,8 @@ test('X36 an unreadable end day never marks a policy as ended', () => {
   const endOf = (values, conflicts = []) => endedPolicies({ holdingIds: ['h'], conflicts, todayIso: '2026-12-31', facts: Object.entries(values).map(([factKey, value]) => ({ holdingId: 'h', factKey, value })) }).get('h');
   assert.equal(endOf({ end_date: { iso: '2026-12-30' } }), '2026-12-30');
   assert.equal(endOf({ end_date: { iso: '2025-03-05' }, policy_period: { startIso: '2024-03-06' } }), '2025-03-05');
+  for (const [a, b] of [['2025-03-05', '2025-03-04'], ['2025-03-04', '2025-03-05']]) assert.equal(endOf({ end_date: { iso: a }, policy_period: { endIso: b } }), '2025-03-05');
+  for (const later of ['2026-12-31', '2027-03-04']) assert.equal(endOf({ end_date: { iso: '2025-03-05' }, policy_period: { endIso: later } }), undefined, later);
   for (const values of [{}, { end_date: null }, { end_date: { iso: '' } }, { end_date: { iso: '05/03/2025' } }, { end_date: { iso: '2025-02-30' } }, { end_date: { iso: '2025-13-01' } }, { end_date: { iso: '2025-02-30' }, policy_period: { endIso: '2025-03-05' } }, { end_date: { iso: '2026-12-31' } }]) assert.equal(endOf(values), undefined, JSON.stringify(values));
   assert.equal(endOf({ end_date: { iso: '2025-03-05' } }, [{ holdingId: 'h', factKey: 'sum_insured' }]), '2025-03-05');
 });
@@ -514,49 +517,235 @@ test('X37 a member answer still reads and traces every policy, the ended one inc
   assert.deepEqual(now.exchanges[0].trace.conflictIds, ['c1']);
 });
 
-// The digest path (CHAT_DIGEST_ENABLED) calls the model before any search. One insurer line per policy.
-async function askDigest({ held, question, topic, quote }) {
+// The service over in-memory ports, for what the shared harness cannot set: a digest, stored traces, a case's documents, and a scripted model reply.
+const lineIn = (input, part) => input.payload.facts.find(slot => String(slot.value).includes(part))?.fact_id;
+const said = (answer, factsUsed) => ({ status: 'extracted_unverified', headline: answer, answer, member: null, evidence: [], factsUsed });
+async function askPorts({ held, question, env = {}, digest = null, history = [], traces = {}, reply = () => ({}), wording = null, insurers = {}, siblings = [], clauseTexts = {}, linked = {}, unnamed = false, stray = [] }) {
   const read = [];
-  let calls = 0;
+  const inputs = [];
+  const logged = [];
   const ids = Object.keys(held).map(holdingId);
-  const factsOf = Object.fromEntries(Object.entries(held).map(([id, facts]) => [holdingId(id), facts]));
+  const policyOf = id => id.slice(-1).toUpperCase();
+  const digestLine = id => ({ id: `dl_${id}`, section: 'waiting', sub: 'specific', topic: digest.topic, source: 'own_pdf', documentId: `doc_${id}`, holdingId: id, page: 2, quote: digest.quote, statement: digest.quote, sourceRef: `op:${id}:0` });
   const service = createChatV1Service({
-    chatRepository: { async getThread() { return { id: 't1', householdId: 'h1', holdingId: null }; }, async mayReadHoldingFacts() { return true; }, async recentTurns() { return []; }, async appendExchange() { return { assistantTurnId: 'turn1' }; } },
-    holdingRepository: {
-      async getHolding({ holdingId: id }) { return { id, documentId: `doc_${id}` }; }, async ownFactSources() { return new Map(); }, async listConflicts() { return []; }, async linkedDocuments() { return []; },
-      async readableDocuments({ documentIds }) { return new Set(documentIds); },
-      async currentMemory({ holdingId: id }) { return factsOf[id].map((item, index) => ({ id: `${id}-${index}`, factKey: item.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: item.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] })); },
+    chatRepository: {
+      async getThread() { return { id: 't1', householdId: 'h1', holdingId: null }; }, async mayReadHoldingFacts() { return true; }, async appendExchange() { return { assistantTurnId: 'turn1' }; },
+      async recentTurns() { return history; },
+      async trace({ turnId }) { if (traces[turnId] === 'unreadable') throw new Error('trace'); return traces[turnId] ? { holdingIds: traces[turnId], chunkIds: [] } : null; },
     },
-    chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
-    database: { async many(sql) { return /'uploaded'/.test(sql) ? [] : ids.map(id => ({ id })); }, async one() { return { case_id: 'c1' }; } },
+    holdingRepository: {
+      async getHolding({ holdingId: id }) { return { id, documentId: `doc_${id}` }; }, async ownFactSources({ rows }) { return new Map(rows.map(row => [row.id, { documentId: `doc_${row.id.split('-').slice(0, 2).join('-')}`, page: 1, quote: Number.isFinite(row.value?.amountMinor) ? `Amount: Rs ${(row.value.amountMinor / 100).toLocaleString('en-IN')}` : 'As printed' }])); }, async listConflicts() { return []; },
+      async linkedDocuments({ holdingId: id }) { return (linked[policyOf(id)] ?? []).map(documentId => ({ documentId })); }, async holdingDocument() { return { documentKind: 'policy_schedule' }; },
+      async readableDocuments({ documentIds }) { return new Set(documentIds); },
+      async currentMemory({ holdingId: id }) { return held[policyOf(id)].map((item, index) => ({ id: `${id}-${index}`, factKey: item.factKey, tier: 'own_pdf', scopeKey: '', status: item.status ?? 'extracted_unverified', value: item.value, alternatives: item.alternatives ?? [], captureMethod: 'document', resolvesFactIds: [] })); },
+    },
+    chunks: { async search() { return []; } },
+    clauses: { async searchClauses({ documentIds, limit }) { return Object.keys(clauseTexts).filter(id => documentIds.includes(id)).slice(0, limit).map(id => ({ clauseId: `clause-${id}`, documentId: id, page: 1, text: clauseTexts[id], kind: 'clause', sectionPath: [], blockIndexes: [] })); } },
+    database: { async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? siblings.map(id => ({ id })) : /SELECT id, case_id/.test(sql) ? [] : ids.map(id => ({ id })); }, async one() { return { case_id: 'c1' }; } },
     memory: { async embedQuery() { return null; } }, providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
     insurerWording: {
-      async planNamesFor({ holdingIds }) { return new Map(holdingIds.map(id => [id, { productName: POLICIES[id.slice(-1).toUpperCase()].name, insurerName: null }])); },
-      async readyFor() { return true; }, async linesFor() { return []; }, async pendingFor() { return false; },
+      async planNamesFor({ holdingIds }) { return new Map(holdingIds.map(id => [id, unnamed ? { productName: null, insurerName: null } : { productName: POLICIES[policyOf(id)].name, insurerName: insurers[policyOf(id)] ?? POLICIES[policyOf(id)].insurer }])); },
+      async readyFor() { return true; }, async pendingFor() { return false; },
+      async linesFor({ holdingIds }) { return wording === null ? [] : [...holdingIds, ...stray].map(id => ({ chunkId: `c-${id}`, versionId: `v-${id}`, holdingId: id, page: 1, line: wording(policyOf(id)), score: 9, excluded: false })); },
     },
-    policyDigests: { async readFor({ holdingIds }) { read.push(holdingIds); return { lines: holdingIds.map(id => ({ id: `dl_${id}`, section: 'waiting', sub: 'specific', topic, source: 'own_pdf', documentId: `doc_${id}`, holdingId: id, page: 2, quote, statement: quote, sourceRef: `op:${id}:0` })) }; } },
-    gateway: { enabled: true, async callRouted({ input }) {
-      calls += 1;
-      return { output: { status: 'extracted_unverified', headline: 'Answer from the documents.', answer: quote, member: null, evidence: [], factsUsed: [input.payload.facts.find(slot => String(slot.value).includes(quote)).fact_id] },
-        metadata: { calls: 1, provider: 'anthropic', model: 'm', inputTokens: 10, outputTokens: 10, costUsd: 0.001 }, authorization: { grantId: 'grant-1' } };
+    policyDigests: { async readFor({ holdingIds }) { read.push(holdingIds); return digest ? { lines: [...holdingIds, ...stray].map(digestLine) } : null; } },
+    gateway: { enabled: true, async callRouted({ task, input }) {
+      inputs.push({ task, input });
+      return { output: reply(input, task), metadata: { calls: 1, provider: 'anthropic', model: 'm', inputTokens: 10, outputTokens: 10, costUsd: 0.001 }, authorization: { grantId: 'grant-1' } };
     } },
-    loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }), env: { ...ENV, CHAT_DIGEST_ENABLED: 'true' }, clock: () => new Date(C),
+    loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }), env: { ...ENV, ...(digest ? { CHAT_DIGEST_ENABLED: 'true' } : {}), ...env }, clock: () => new Date(C), onEvent: event => logged.push(event),
   });
   const events = [];
   const turn = await service.startTurn({ principal: { adultId: 'a1' }, threadId: 't1', body: { message: question } });
   await turn.run((name, data) => events.push([name, data]));
-  return { text: events.find(([name]) => name === 'answer')[1].answer, meta: events.find(([name]) => name === 'meta')[1], read, calls };
+  const answer = events.find(([name]) => name === 'answer')?.[1];
+  assert.ok(answer, JSON.stringify(events));
+  return { answer, text: answer.answer, shown: JSON.stringify(answer), meta: events.find(([name]) => name === 'meta')[1], read, calls: inputs.length, inputs, sent: JSON.stringify(inputs), logged };
 }
 test('X34 the digest step reads only running policies, and never runs for a missing sum insured', async () => {
   const cataract = { question: 'What is the cataract waiting period?', topic: 'specific_waiting', quote: 'Cataract waiting period is 24 months.' };
-  const now = await askDigest({ held: { K: [ended('2025-03-05')], M: [run] }, ...cataract });
+  const quoteIt = quote => input => said(quote, [lineIn(input, quote)]);
+  const now = await askPorts({ held: { K: [ended('2025-03-05')], M: [run] }, question: cataract.question, digest: cataract, reply: quoteIt(cataract.quote) });
   assert.deepEqual(now.read, [['hold-m']]);
   assert.equal(now.meta.retrieval_mode, 'digest');
   assert.ok(now.text.endsWith(`\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Morvane Health Plus')}`), now.text);
-  const missing = await askDigest({ held: { K: [run, sumOf('K')], M: [run] }, question: SUM, topic: 'sum_insured', quote: 'The sum insured is restored once in a policy year.' });
+  const restored = { topic: 'sum_insured', quote: 'The sum insured is restored once in a policy year.' };
+  const missing = await askPorts({ held: { K: [run, sumOf('K')], M: [run] }, question: SUM, digest: restored, reply: quoteIt(restored.quote) });
   assert.equal(missing.calls, 0);
   assert.deepEqual(missing.read, []);
   assert.match(missing.text, /Morvane Health Plus: I have not read/);
+});
+
+// Leaving out per policy (review round 1, A). Real insurer names, because the name matchers know only those.
+const filed = (insurers, wording) => Object.fromEntries(Object.entries(insurers).map(([id, insurerName]) => { const pack = packOf(id, wording); return [holdingId(id), { ...pack, product: { ...pack.product, insurerName } }]; }));
+const STAR = 'Star Health';
+const HDFC = 'HDFC ERGO';
+const COMPARE_MAT = 'Compare Star Health and HDFC ERGO maternity cover for me.';
+test('X40 a compare of two running policies leaves an unnamed ended one out', async () => {
+  for (const mode of ['off', 'cite']) for (const third of [POLICIES.K.insurer, HDFC]) {
+    const now = await ask(home({ K: [ended('2025-03-05')], M: [run], N: [run] }, { mode, wording: mat, linkedPacks: filed({ K: third, M: STAR, N: HDFC }, mat) }), COMPARE_MAT);
+    same3(now, mode);
+    without(now, ['11,000', HAS_ENDED]);
+    assert.ok(!now.sent.join('\n').includes('11,000') && !now.sent.join('\n').includes(POLICIES.K.name), mode);
+    holds(now, LEFT(POLICIES.K.name, '5 March 2025', 'Morvane Health Plus and Nirmaya Delta Care'), `${mode} ${third}`);
+    assert.ok(!now.text.includes('I cannot help with anything else here'), now.text);
+  }
+});
+
+test('X41 an ended policy the question names beside others is kept and labelled', async () => {
+  const held = { S: [ended('2025-03-05'), limitOf('S')], N: [run, limitOf('N')], M: [run, limitOf('M')] };
+  for (const mode of ['off', 'cite']) for (const question of ['Star Health or HDFC ERGO, which has higher ambulance limit?', 'Is ambulance covered in Star Health, not HDFC ERGO?']) {
+    const now = await ask(home(held, { mode, linkedPacks: filed({ S: STAR, N: HDFC, M: 'Niva Bupa' }, amb) }), question);
+    same3(now, question);
+    assert.ok(now.text.includes('4,500'), `${mode} ${question}: ${now.text}`);
+    assert.equal(now.text.split('\n').at(-1), ENDED(POLICIES.S.name, '5 March 2025'));
+    without(now, [NOT_USED]);
+  }
+});
+
+test('X42 an insurer that also fits a running policy does not name the ended one', async () => {
+  for (const mode of ['off', 'cite']) {
+    const now = await ask(home({ K: [ended('2025-03-05')], N: [run], M: [run] }, { mode, linkedPacks: filed({ K: HDFC, N: HDFC, M: STAR }, amb) }), 'Is ambulance covered in HDFC ERGO?');
+    same3(now, mode);
+    without(now, ['1,500']);
+    assert.ok(!now.sent.join('\n').includes('1,500'));
+    holds(now, LEFT(POLICIES.K.name, '5 March 2025', 'Nirmaya Delta Care and Morvane Health Plus'), mode);
+  }
+});
+
+test('X43 kept and left-out policies in one answer, in tag order', async () => {
+  const held = { K: [ended('2025-03-05'), limitOf('K')], S: [ended('2024-11-18'), limitOf('S')], M: [run, limitOf('M')] };
+  const now = await ask(home(held, { linkedPacks: filed({ K: HDFC, S: STAR, M: 'Niva Bupa' }, amb) }), 'Is ambulance covered in Star Health, not Niva Bupa?');
+  same3(now);
+  assert.deepEqual(now.text.split('\n').slice(-2), [LEFT(POLICIES.K.name, '5 March 2025', 'Selvane Family Cover and Morvane Health Plus'), ENDED(POLICIES.S.name, '18 November 2024')]);
+  without(now, ['1,500']);
+  traced(now, ['K', 'S', 'M']);
+  const none = await ask(home({ K: held.K, S: held.S, D: [ended('2025-03-05'), limitOf('D')] }, { linkedPacks: filed({ K: HDFC, S: STAR, D: 'Niva Bupa' }, amb) }), 'Is ambulance covered in Star Health, not Niva Bupa?');
+  without(none, ['1,500']);
+  holds(none, LEFT(POLICIES.K.name, '5 March 2025', 'Selvane Family Cover and Dhruvika Arogya'));
+});
+
+// Chat history (C): an earlier answer about a left-out policy never reaches the model, and the model may not name that policy.
+const EARLIER = [
+  { id: 'u1', role: 'user', text: 'Tell me about maternity.' }, { id: 'a1', role: 'assistant', answerSource: 'model', text: 'Karvi Shield Plus from Quorel General pays maternity up to Rs 11,000.' },
+  { id: 'u2', role: 'user', text: 'And ambulance?' }, { id: 'a2', role: 'assistant', answerSource: 'model', text: 'Morvane pays ambulance as printed.' },
+  { id: 'u3', role: 'user', text: 'And dental?' }, { id: 'a3', role: 'assistant', answerSource: 'model', text: 'Untraced reply.' },
+  { id: 'u4', role: 'user', text: 'And room rent?' }, { id: 'a4', role: 'assistant', answerSource: 'model', text: 'Unreadable reply.' },
+];
+const TWO_TURNS = { held: { K: [ended('2025-03-05')], M: [run] }, history: EARLIER, traces: { a1: ['hold-k', 'hold-m'], a2: ['hold-m'], a4: 'unreadable' } };
+test('X49 earlier answers about a left-out policy are stubbed for every model call', async () => {
+  const unknown = { status: 'unknown', headline: 'x', answer: 'x', member: null, evidence: [], factsUsed: [] };
+  const clean = (result, tasks) => {
+    const answering = result.inputs.filter(item => item.task !== 'intent_classify');
+    assert.deepEqual([...new Set(answering.map(item => item.task))].sort(), tasks);
+    for (const part of ['Karvi', 'Quorel', '11,000', 'Untraced reply', 'Unreadable reply']) assert.ok(!result.sent.includes(part), `${part} was sent`);
+    for (const { input } of answering) for (const part of ['Tell me about maternity.', 'And dental?', 'Morvane pays ambulance as printed.']) assert.ok(JSON.stringify(input).includes(part), `${part} was not sent`);
+  };
+  clean(await askPorts({ ...TWO_TURNS, question: 'Is robotic surgery covered?', wording: mat, env: { CHAT_CLARIFY_ENABLED: 'true' }, reply: (_input, task) => (task === 'chat_clarify' ? CLARIFY : unknown) }), ['chat_answer', 'chat_clarify']);
+  const quote = 'Cataract waiting period is 24 months.';
+  clean(await askPorts({ ...TWO_TURNS, question: 'What is the cataract waiting period?', digest: { topic: 'specific_waiting', quote }, reply: input => said(quote, [lineIn(input, quote)]) }), ['chat_answer']);
+});
+
+test('X50 a model answer naming a left-out policy is not served', async () => {
+  const quote = 'Cataract waiting period is 24 months.';
+  for (const answer of ['Karvi Shield Plus covers it.', 'Quorel General covers it.']) {
+    const now = await askPorts({ ...TWO_TURNS, question: 'Is maternity covered?', wording: mat, reply: input => said(answer, [lineIn(input, '22,000')]) });
+    assert.equal(now.answer.model_status, 'left_out_policy_named', now.text);
+    assert.ok(!now.text.split('\n\n').slice(0, -1).join('\n').includes(answer), now.text);
+    const digest = await askPorts({ ...TWO_TURNS, question: 'What is the cataract waiting period?', digest: { topic: 'specific_waiting', quote }, reply: input => said(answer, [lineIn(input, quote)]) });
+    assert.notEqual(digest.meta.retrieval_mode, 'digest', digest.text);
+    assert.ok(!digest.text.includes(answer), digest.text);
+  }
+  const letters = await askPorts({ ...TWO_TURNS, unnamed: true, question: 'Is maternity covered?', wording: mat, reply: input => said('Policy A covers it.', [lineIn(input, '22,000')]) });
+  assert.equal(letters.answer.model_status, 'left_out_policy_named', letters.text);
+  const own = await askPorts({ ...TWO_TURNS, question: 'Is maternity covered?', wording: mat, reply: input => said('Morvane Health Plus covers it.', [lineIn(input, '22,000')]) });
+  assert.equal(own.answer.answer_source, 'model', 'control: a running policy may be named');
+});
+
+// Documents (D): in a case that also holds an ended policy's document, only documents linked to a policy in scope are searched.
+test('X56 a line of a left-out policy that a port still returns is never served from the model', async () => {
+  const quote = 'Cataract waiting period is 24 months.';
+  const digest = await askPorts({ held: TWO_TURNS.held, stray: ['hold-k'], question: 'What is the cataract waiting period?', digest: { topic: 'specific_waiting', quote }, reply: input => said(quote, input.payload.facts.filter(slot => String(slot.value).includes(quote)).map(slot => slot.fact_id)) });
+  assert.notEqual(digest.meta.retrieval_mode, 'digest', digest.text);
+  const main = await askPorts({ held: TWO_TURNS.held, stray: ['hold-k'], question: 'Is maternity covered?', wording: mat, reply: input => said('It is covered up to Rs 11,000.', [lineIn(input, '11,000')]) });
+  assert.equal(main.calls, 1);
+  assert.equal(main.answer.status, 'unknown');
+  assert.ok(!main.shown.includes('11,000'), main.shown);
+});
+
+test('X51 an unlinked booklet or an ended policy document in the same case is not quoted', async () => {
+  const booklet = { doc_booklet: 'Under Morvane Health Plus ambulance is covered up to Rs 9,900.' };
+  const siblings = ['doc_booklet', 'doc_hold-k', 'doc_hold-m'];
+  const unknown = () => ({ status: 'unknown', headline: 'x', answer: 'x', member: null, evidence: [], factsUsed: [] });
+  for (const question of [AMB, 'Is ambulance covered under Morvane Health Plus?']) {
+    for (const clauseTexts of [booklet, { 'doc_hold-k': 'Under Morvane Health Plus ambulance is covered up to Rs 1,500.' }]) {
+      const now = await askPorts({ held: { K: [ended('2025-03-05')], M: [run] }, question, siblings, clauseTexts, reply: unknown });
+      assert.ok(!/9,900|1,500|doc_booklet|doc_hold-k/.test(`${now.shown}${now.sent}`), `${question}: ${now.shown}`);
+    }
+    const none = await askPorts({ held: { K: [run], M: [run] }, question, siblings, clauseTexts: booklet, reply: unknown });
+    assert.ok(none.shown.includes('9,900'), `control: ${none.shown}`);
+    const shared = await askPorts({ held: { K: [ended('2025-03-05')], M: [run] }, linked: { K: ['doc_booklet'], M: ['doc_booklet'] }, question, siblings, clauseTexts: booklet, reply: unknown });
+    assert.ok(shared.shown.includes('9,900'), `shared: ${shared.shown}`);
+  }
+});
+
+test('X52 the bonus row of the running policy is found beside an ended policy in the same case', async () => {
+  // In rank order: only three hits come back, so the other documents of the case would push the running policy's row out.
+  const clauseTexts = { 'doc_hold-k': 'Cumulative Bonus: Covered', doc_b: 'Cumulative bonus is described here.', doc_c: 'Cumulative bonus is described there.', 'doc_hold-m': 'Cumulative Bonus: Not Covered' };
+  const now = await askPorts({ held: { K: [ended('2025-03-05')], M: [run] }, question: 'Is cumulative bonus covered?', siblings: ['doc_b', 'doc_c', 'doc_hold-k', 'doc_hold-m'], clauseTexts, reply: () => said('x', []) });
+  assert.match(now.text, /^No\b/, now.text);
+});
+
+test('X53 the person\'s own words count when the router drops them', async () => {
+  const seen = [];
+  const agent = settings => ({ async generate() {
+    seen.push(settings.id);
+    if (settings.id === 'knowvia-intent_classify') return { output: { status: 'extracted_unverified', intent: 'coverage_question', canonical_question: 'Is ambulance covered?', sources: ['own_clauses'] }, totalUsage: { inputTokens: 1, outputTokens: 1 } };
+    return { output: { status: 'unknown', headline: 'x', answer: 'x', member: null, evidence: [], factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } };
+  } });
+  const now = await ask(home({ K: [ended('2025-03-05'), limitOf('K')], D: [run, limitOf('D')] }, { mode: 'cite', agent }), 'Meri purani policy mein gaadi ka kharcha milta tha?');
+  assert.ok(seen.includes('knowvia-intent_classify'), 'control: the router ran');
+  holds(now, '6,500', 'control: the routed question was answered');
+  holds(now, ENDED('Karvi Shield Plus', '5 March 2025'));
+  without(now, [NOT_USED]);
+});
+
+test('X57 a policy is named by the person\'s words or by the routed question', async () => {
+  const held = { K: [ended('2025-03-05'), limitOf('K')], M: [run, limitOf('M')], N: [run, limitOf('N')] };
+  const names = 'Is ambulance covered in Star Health, not HDFC ERGO?';
+  for (const [question, canonical] of [['Star Health wali gaadi ka kharcha milta hai kya?', 'Is ambulance covered?'], ['Gaadi ka kharcha milta hai kya?', names]]) {
+    const now = await askPorts({ held, insurers: { K: STAR, M: HDFC }, question, reply: (_input, task) => (task === 'intent_classify' ? { status: 'extracted_unverified', intent: 'coverage_question', canonical_question: canonical, sources: ['own_clauses'] } : { status: 'unknown', headline: 'x', answer: 'x', member: null, evidence: [], factsUsed: [] }) });
+    assert.ok(now.inputs.some(item => item.task === 'intent_classify'), 'control: the router ran');
+    assert.ok(now.text.includes('1,500'), `${question}: ${now.text}`);
+    holds(now, ENDED('Karvi Shield Plus', '5 March 2025'), question);
+  }
+});
+
+test('X58 a name that is part of a running policy\'s name does not name the ended one', async () => {
+  const { holdingsNamedApart } = await import('../src/features/insurance-rules/named-holding.js');
+  const named = (text, ended, running) => holdingsNamedApart({ text, candidates: ['e'], others: ['r'], names: new Map([['e', ended], ['r', running]]) });
+  assert.deepEqual(named('Is it covered in Arogya Plus?', { productName: 'Arogya', insurerName: 'A One' }, { productName: 'Arogya Plus', insurerName: 'B Two' }), []);
+  assert.deepEqual(named('Is it covered in Star Health Shield?', { productName: 'Old Cover', insurerName: STAR }, { productName: 'Star Health Shield', insurerName: 'B Two' }), []);
+  assert.deepEqual(named('Is it covered in Star Health?', { productName: 'Old Cover', insurerName: STAR }, { productName: 'Star Health Shield', insurerName: 'B Two' }), ['e']);
+  assert.deepEqual(named('Is it covered in Old Cover?', { productName: 'Old Cover', insurerName: STAR }, { productName: 'New Cover', insurerName: STAR }), ['e']);
+});
+
+test('X54 no line on the text that the insurer wording is pending or out of reach', async () => {
+  const held = { K: [ended('2025-03-05')], M: [run] };
+  const away = await ask(home(held, { linkedPacks: {} }), AMB);
+  assert.ok(away.text.includes(WORDING_UNAVAILABLE_TEXT), away.text);
+  noLine(away);
+  const pending = await ask(home(held, { linkedPacks: {}, fssHandoff: { enabled: () => true, async expedite() { return 'pending'; } }, env: { ...ENV, CHAT_WORDING_WAIT_MS: '0' } }), AMB);
+  assert.ok(pending.text.includes(WORDING_PENDING_TEXT), pending.text);
+  noLine(pending);
+});
+
+test('X55 a value the ended policy could not serve does not stop the bundle answer', async () => {
+  const room = amountMinor => fact('room_rent_limit', { amountMinor });
+  const now = await askPorts({ held: { K: [ended('2025-03-05'), fact('room_rent_limit', { amountMinor: 1 }, { status: 'conflicting', alternatives: [{ amountMinor: 1 }] })], M: [run, room(600_000)], N: [run, room(700_000)] },
+    question: 'What is my room rent limit?', env: { CHAT_ANSWER_BUNDLE_ENABLED: 'true' }, reply: () => ({ status: 'unknown', lines: [] }) });
+  const outcome = now.logged.find(event => event.event === 'chat_bundle_answer')?.outcome;
+  assert.ok(outcome && outcome !== 'conflict', `${outcome}`);
 });
 
 // KNO353_CAPTURE_BASE=1 rewrites the fixture. It refuses unless the product code is exactly that of the base commit, so a later change cannot become its own base.
