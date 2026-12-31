@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ENV, POLICIES, ask, askPorts, ended, fact, holdingId, home, run, said } from './helpers/kno353.mjs';
 
-const RUNS = 4452;
+// WHY no household with only running policies: KNO-353 leaves those as they were; chat-kno353-running.test.mjs holds them to it.
+const RUNS = 3816;
 const VALUES = {
   K: { maternity: '11,111', ambulance: '1,511', room: '3,133', cataract: '17', copay: '13', inpatient: '7,177', sum: 511000, ped: 1111, specific: 1717, premium: 9119 },
   M: { maternity: '22,222', ambulance: '2,522', room: '6,266', cataract: '26', copay: '19', inpatient: '8,288', sum: 1022000, ped: 999, specific: 888, premium: 8228 },
@@ -31,7 +32,6 @@ const HOUSEHOLDS = {
   'only the ended one read': { K: [over, ...read('K')], M: [run] },
   'only the running one read': { K: [over], M: [run, ...read('M')] },
   'values for a plan': { K: [over, ...confirmed('K')], M: [run, ...confirmed('M')] },
-  'two running': { M: [run, ...read('M')], N: [run] },
   three: { K: [over, ...read('K')], M: [run, ...read('M')], N: [run, ...read('N')] },
 };
 
@@ -110,6 +110,6 @@ test('SEAL sweep', async () => {
   assert.deepEqual(faults.slice(0, 20), [], `${faults.length} faults in ${runs} runs`);
   assert.equal(runs, RUNS);
   // Without this a change that answers nothing would pass.
-  assert.ok(showing > 2500, `only ${showing} runs show a value`);
+  assert.ok(showing > 2200, `only ${showing} runs show a value`);
   console.log(`runs ${runs}, showing a value ${showing}`);
 });

@@ -435,8 +435,8 @@ test('E25 the switch off, or one policy, is unchanged', async () => {
 });
 
 const E26 = ['off', 'cite'].flatMap(mode => [AMB, SUM, 'When does my policy end?'].map(question => base(`E26 ${mode} ${question}`, home({ N: [run, sumOf('N')], D: [run, sumOf('D')] }, { mode }), question)));
-test('E26 two running policies with both values are unchanged, but a model answer from one of them names it', async () => {
-  for (const key of E26) { const row = await pair(key); if (key === `E26 cite ${AMB}`) assertNamed(row, 'Nirmaya Delta Care'); else assertBase(row); noLine(row.now, key); }
+test('E26 two running policies with both values are unchanged', async () => {
+  for (const key of E26) { const row = await pair(key); assertBase(row); noLine(row.now, key); }
 });
 
 const E27 = ['off', 'cite'].flatMap(mode => [AMB, SUM].flatMap(question => [['a', { pinnedHoldingId: 'hold-m' }], ['b', { mayReadFacts: false }]]

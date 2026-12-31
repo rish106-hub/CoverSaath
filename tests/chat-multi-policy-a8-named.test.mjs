@@ -43,13 +43,11 @@ const MODELS = { off: { mode: 'off' }, down: { mode: 'failure', taskAware: true 
 const ask = async (holdingIds, env, model, question) => (await createOfflineChat({ ...household(holdingIds, env), ...MODELS[model] }).ask(question)).answer;
 
 for (const model of Object.keys(MODELS)) {
-  test(`flag on, model ${model}: a named-policy question reads the same as for a household holding only that policy, plus its name in front`, async () => {
+  test(`flag on, model ${model}: a named-policy question reads the same as for a household holding only that policy`, async () => {
     for (const [question, holdingId] of NAMED) {
       const both = await ask(BOTH, ON, model, question);
       const twin = await ask([holdingId], ON, model, question);
-      // A not-found answer shows no term, so it names no policy.
-      const name = twin.sources.length > 0 ? `${HOLDINGS[holdingId].productName}: ` : '';
-      assert.equal(both.answer, `${name}${twin.answer}`, question);
+      assert.equal(both.answer, twin.answer, question);
     }
   });
 }

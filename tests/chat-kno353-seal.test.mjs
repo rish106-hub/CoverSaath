@@ -52,11 +52,18 @@ test('F2 the planner works from each running policy alone and from no ended one'
   has(r, ENDED(K, DAY));
   assert.ok(r.answer.computed.checks.length > 0 && r.answer.computed.checks.every(check => check.detail.startsWith(`${M}: `)), JSON.stringify(r.answer.computed));
 } });
-test('F2 two running policies: each check names its policy and no split is given for both together', async () => {
-  const r = await plan({ M: PLAN.M, N: planned('N', 733000, 666, '2026-06-01', '2027-05-31') }, 'I am planning knee surgery, how much will I pay?');
-  assert.ok(lineOf(r, '7,33,000').startsWith(`${POLICIES.N.name}: `)); assert.ok(lineOf(r, '10,22,000').startsWith(`${M}: `));
+// Both policies here give a split of the bill, so a split shown for both together would be one policy's money under the other's name.
+const copay = percent => fact('copay_percent', { bp: percent * 100 }, { status: 'reviewed_reference', tier: 'ida_wording' });
+const splits = { M: [...PLAN.M, copay(19)], N: [...planned('N', 733000, 666, '2026-06-01', '2027-05-31'), copay(23)] };
+test('F2 an ended policy left out, two running: each check names its policy and no split is given for both together', async () => { for (const held of both({ K: PLAN.K, ...splits })) {
+  const r = await plan(held, 'I am planning knee surgery, how much will I pay?');
+  assert.ok(lineOf(r, '7,33,000').startsWith(`${POLICIES.N.name}: `)); assert.ok(lineOf(r, '10,22,000').startsWith(`${M}: `)); lacks(r, '5,11,000');
   assert.equal(r.answer.computed.summary, null);
-});
+  for (const id of ['M', 'N']) {
+    const one = await plan({ K: PLAN.K, [id]: splits[id] }, 'I am planning knee surgery, how much will I pay?');
+    assert.ok(one.answer.computed.summary !== null, 'control: this policy alone gives a split');
+  }
+} });
 
 const CLARIFY = { ...ENV, CHAT_CLARIFY_ENABLED: 'true' };
 const dengue = id => `Dengue hospitalisation is covered up to Rs ${POLICIES[id].maternity}.`;
@@ -106,22 +113,34 @@ test('F7 the rest line shows only when something else was asked', async () => {
   has(await ask(home(premium), 'dono policy ka premium aur parking charges kitna hai?'), REST);
 });
 
-test('F8 a value line names its policy when it is the only one in scope', async () => {
-  const held = { M: [run, sumOf('M'), limitOf('M')], N: [run, sumOf('N')] };
+test('F8 a value line names its policy when it is the only one in scope beside an ended one', async () => {
+  const held = { M: [run, sumOf('M'), limitOf('M')], K: [K0, sumOf('K')] };
   assert.equal((await ask(home(held), `What is the sum insured of ${M}?`)).text, `${M}: Sum insured: INR 10,00,000 (from your policy schedule).`);
   const verdict = await ask(home(held), `Is ambulance covered under ${M}?`);
   assert.ok(verdict.text.startsWith(`${M}: Depends - check with your insurer. Your ambulance cover is up to INR 2,500.`), verdict.text);
   assert.ok(verdict.answer.card.headline.startsWith(`${M}: `), verdict.answer.card.headline);
-  const alone = await ask(home({ M: held.M }), 'What is my sum insured?');
-  assert.equal(alone.text, 'Sum insured: INR 10,00,000 (from your policy schedule).');
 });
-test('F8 a model answer from one of two running policies names it', async () => {
-  const r = await askPorts({ held: { M: [run], N: [run] }, question: 'Is maternity covered?', wording: mat, reply: (i, task) => (task === 'chat_answer' ? said('It is covered up to Rs 22,000.', [lineIn(i, '22,000')]) : {}) });
-  assert.equal(r.answer.answer_source, 'model'); assert.ok(r.text.startsWith(`${M}: `), r.text);
+test('F8 with every policy running, or one policy, a value line has no name', async () => {
+  for (const held of [{ M: [run, sumOf('M')], N: [run, sumOf('N')] }, { M: [run, sumOf('M')] }]) assert.equal((await ask(home(held), `What is the sum insured of ${M}?`)).text, 'Sum insured: INR 10,00,000 (from your policy schedule).');
 });
+const NUMBER = (i, task) => (task === 'chat_answer' ? said('It is covered up to Rs 22,000.', [lineIn(i, '22,000')]) : {});
+test('F8 a model answer from one of two running policies names it beside an ended one, and is unchanged with none ended', async () => {
+  const beside = await askPorts({ held: { M: [run], N: [run], K: [K0] }, question: 'Is maternity covered?', wording: mat, reply: NUMBER });
+  assert.equal(beside.answer.answer_source, 'model'); assert.ok(beside.text.startsWith(`${M}: `), beside.text);
+  const running = await askPorts({ held: { M: [run], N: [run] }, question: 'Is maternity covered?', wording: mat, reply: NUMBER });
+  assert.equal(running.answer.answer_source, 'model'); lacks(running, M);
+});
+// The ended policy's document is in another case, so the booklet beside the two running ones is quoted: it belongs to neither.
+const APART = { held: { K: [K0], M: [run], N: [run] }, cases: { 'doc_hold-k': 'c2' }, question: 'Is maternity covered?', siblings: ['doc_booklet', 'doc_hold-k', 'doc_hold-m', 'doc_hold-n'], clauseTexts: BOOKLET };
 test('F8 a file linked to neither of two running policies is not put under one of them', async () => {
-  const r = await askPorts({ held: { K: [run], M: [run] }, question: 'Is maternity covered?', siblings: SIB, clauseTexts: BOOKLET, reply: () => ({}) });
+  const r = await askPorts({ ...APART, reply: () => ({}) });
   assert.ok(lineOf(r, '9,900').includes(`${UNLINKED_TAG}: `), r.text); assert.equal(r.answer.sources[0].holding_id, null);
+  const cited = await askPorts({ ...APART, reply: (i, task) => (task === 'chat_answer' ? said('It is covered up to Rs 9,900.', [lineIn(i, '9,900')]) : {}) });
+  assert.equal(cited.answer.answer_source, 'model', cited.text); assert.ok(cited.text.startsWith(`${UNLINKED_TAG}: `), cited.text); assert.equal(cited.answer.sources[0].holding_id, null);
+  const beside = await askPorts({ ...APART, question: 'Is maternity and ambulance covered?', clauseTexts: { ...BOOKLET, 'doc_hold-m': amb('M') }, reply: () => ({}) });
+  assert.ok(lineOf(beside, '9,900').includes(`${UNLINKED_TAG}: `), beside.text); assert.ok(lineOf(beside, '2,500').includes(`${M}: `), beside.text);
+  const running = await askPorts({ ...APART, held: { M: [run], N: [run] }, reply: () => ({}) });
+  lacks(running, UNLINKED_TAG); assert.equal(running.answer.sources[0].holding_id, 'hold-m');
   const database = { async many() { return [{ id: 'b', case_id: 'c' }, { id: 'k', case_id: 'c' }, { id: 'm', case_id: 'c' }]; } };
   const args = { database, householdId: 'h', citedDocumentIds: ['b'], documents: [{ documentId: 'k', holdingId: 'K' }, { documentId: 'm', holdingId: 'M' }] };
   assert.equal((await holdingsOfWordingDocuments({ ...args, linkedOnly: true })).get('b'), null); assert.equal((await holdingsOfWordingDocuments(args)).get('b'), 'K');
@@ -146,10 +165,9 @@ test('F13 the buttons of two open conflicts name their policies', async () => {
   const open = id => [{ id: `c-${id}`, factKey: 'sum_insured', candidateFactIds: [`fact-hold-${id}-0`, `fact-hold-${id}-1`] }];
   const held = { K: [...disputed([111000, 222000]), run], M: [...disputed([333000, 444000]), run] };
   const conflictsByHolding = { 'hold-k': open('k'), 'hold-m': open('m') };
-  const r = await ask(home(held, { conflictsByHolding }), 'What is my sum insured?');
+  const r = await ask(home({ ...held, S: [K0] }, { conflictsByHolding }), 'What is my sum insured?');
   assert.deepEqual(r.answer.card.choices.map(choice => choice.label), [`${K}: INR 1,11,000 (from your policy schedule)`, `${K}: INR 2,22,000 (from your policy schedule)`, `${M}: INR 3,33,000`, `${M}: INR 4,44,000`]);
-  const alone = await ask(home({ K: held.K }, { conflictsByHolding }), 'What is my sum insured?');
-  assert.equal(alone.answer.card.choices[0].label, 'INR 1,11,000 (from your policy schedule)');
+  for (const unnamed of [held, { K: held.K }]) assert.equal((await ask(home(unnamed, { conflictsByHolding }), 'What is my sum insured?')).answer.card.choices[0].label, 'INR 1,11,000 (from your policy schedule)');
   const long = choiceLabel({ label: 'INR 1,11,000 (from your policy schedule)', tag: 'A very long plan name that no card label could ever hold whole', max: 60 });
   assert.ok(long.length <= 60 && long.endsWith(': INR 1,11,000'), long);
 });
@@ -209,15 +227,16 @@ test('F14 "my health care policy" does not bring in the ended plan Care', async 
   const r = await ask(home(held), 'What is the premium of Zenith, my health care policy?');
   assert.ok(lineOf(r, '8,228').startsWith('Zenith: '), r.text); lacks(r, '9,119'); lacks(r, 'Care has ended'); lacks(r, 'Care is not used');
 } });
-test('F14 "my health care policies" asks about both running plans', async () => { for (const held of both({ C: [run, premium(9119)], A: [run, premium(8228)] })) {
+test('F14 "my health care policies" asks about both running plans beside an ended one', async () => { for (const held of both({ C: [run, premium(9119)], A: [run, premium(8228)], S: [K0] })) {
   const r = await ask(home(held), 'what is the premium for my health care policies');
   assert.ok(lineOf(r, '9,119').startsWith('Care: '), r.text); assert.ok(lineOf(r, '8,228').startsWith('Anchor: '), r.text);
 } });
 test('F14 "home care" does not hide that the ended plan is left out', async () => { for (const held of both({ H: [run], E: [K0] })) {
   has(await ask(home(held), 'Is home care covered?'), LEFT('Zenith', DAY, 'Home'));
 } });
-test('F14 "home care" is asked of both running plans, not of Home alone', async () => { for (const held of both({ H: [run], V: [run] })) {
-  assert.deepEqual(tracedTo(await ask(home(held), 'Is home care covered?')), ['hold-h', 'hold-v']);
+test('F14 "home care" is asked of both running plans, not of Home alone, beside an ended one', async () => { for (const held of both({ H: [run], V: [run], S: [K0] })) {
+  const r = await ask(home(held), 'Is home care covered?');
+  has(r, `This answer is about ${Object.keys(held).filter(id => id !== 'S').map(id => POLICIES[id].name).join(' and ')}.`);
 } });
 test('F14 "sum insured on Sathi" names the ended plan', async () => { for (const held of both({ T: [K0], B: [run, sumOf('B')] })) {
   const r = await ask(home(held), 'What was the sum insured on Sathi and what is it on Aaram?');
@@ -246,8 +265,8 @@ const partly = strict => sealPrefix({ text: 'Gold Plus: 6\nand 5', shown: ['a', 
 const claimed = strict => sealPrefix({ text: 'Up to 5.', shown: [], tags: SEAL_TAGS, found: true, strict });
 test('SEAL some names missing, an ended policy in scope: not shown', () => assert.deepEqual(partly(true), { prefix: '', failed: true, unnamed: false }));
 test('SEAL evidence claimed and none shown, an ended policy in scope: not shown', () => assert.deepEqual(claimed(true), { prefix: '', failed: true, unnamed: false }));
-test('SEAL some names missing, only running policies: shown under every name', () => {
-  assert.deepEqual(partly(false), { prefix: 'Life and Gold Plus: ', failed: false, unnamed: true });
+test('SEAL some names missing, no ended policy in scope: shown as it is and reported', () => {
+  assert.deepEqual(partly(false), { prefix: '', failed: false, unnamed: true });
   assert.deepEqual(partly(undefined), partly(false));
 });
 test('SEAL evidence claimed and none shown, only running policies: shown and reported', () => {
@@ -255,15 +274,18 @@ test('SEAL evidence claimed and none shown, only running policies: shown and rep
   assert.deepEqual(claimed(undefined), claimed(false));
 });
 // A model answer whose text lacks a cited name is refused before the seal, by a plain substring check. A one-word plan name passes that check without
-// naming the plan ("Life-saving"), and a correct sentence about the plan Life looks the same to the seal, so neither answer may be hidden.
+// naming the plan ("Life-saving"), and a correct sentence about the plan Life looks the same to the seal, so neither answer may be hidden,
+// and no name goes in front: it could be put on the other policy's amount.
 for (const text of ['Life-saving maternity care is covered up to Rs 44,000. Morvane Health Plus covers it up to Rs 22,000.', 'Life covers it up to Rs 44,000. Morvane Health Plus covers it up to Rs 22,000.']) {
-  test(`SEAL two running policies, evidence of both, one name found: shown under both names and logged: "${text}"`, async () => { for (const held of both({ Z: [run], M: [run] })) {
+  test(`SEAL two running policies, evidence of both, one name found, an ended one left out: shown as it is and logged: "${text}"`, async () => { for (const held of both({ Z: [run], M: [run], K: [K0] })) {
     const r = await askPorts({ held, question: 'Is maternity covered?', wording: mat, reply: (i, task) => (task === 'chat_answer' ? said(text, [lineIn(i, '22,000'), lineIn(i, '44,000')]) : {}) });
     assert.equal(r.answer.answer_source, 'model', r.text); assert.equal(r.answer.status, 'evidence_found');
     assert.deepEqual([...new Set(r.answer.sources.map(source => source.holding_id))].sort(), ['hold-m', 'hold-z']);
-    for (const shown of [r.text, r.answer.card.answer, r.answer.card.headline]) assert.match(shown, /^(?:Life and Morvane Health Plus|Morvane Health Plus and Life): /);
+    assert.ok(r.text.startsWith(`Depends - check with your insurer. ${text.slice(0, -1)}`), r.text);
     has(r, '22,000'); has(r, '44,000');
     assert.deepEqual(r.logged.filter(event => /^chat_(?:policy_unnamed|answer_dropped)$/.test(event.event)), [{ event: 'chat_policy_unnamed', outcome: 'shown' }]);
+    const running = await askPorts({ held: Object.fromEntries(Object.entries(held).filter(([id]) => id !== 'K')), question: 'Is maternity covered?', wording: mat, reply: (i, task) => (task === 'chat_answer' ? said(text, [lineIn(i, '22,000'), lineIn(i, '44,000')]) : {}) });
+    assert.equal(running.logged.filter(event => event.event === 'chat_policy_unnamed').length, 0, 'every policy running: no naming check');
   } });
 }
 test('SEAL there is one exit, and nothing writes the answer after it', () => {

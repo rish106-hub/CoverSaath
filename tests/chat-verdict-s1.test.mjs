@@ -413,7 +413,7 @@ test('KNO-350: with two policies and one cited, the reply points at the line and
     confirmedNames: each(id => held[id]), clauseDocumentByHolding: each(id => `doc_${id}`), ownFacts: [], ownClauses: [], env: { CHAT_VERDICT_ENABLED: 'true', CHAT_MULTI_POLICY_ENABLED: 'true' },
   });
   const { answer } = await chat.ask('Is ambulance covered?');
-  assert.equal(answer.answer, `Zentiva Care Shield: ${LEAD}See the cited line (policy wording, page 1).${INSURER_SOURCE}`);
+  assert.equal(answer.answer, `${LEAD}See the cited line (policy wording, page 1).${INSURER_SOURCE}`);
   assert.doesNotMatch(answer.answer, /I have not read a line on this/);
 });
 

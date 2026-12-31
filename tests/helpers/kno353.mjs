@@ -25,7 +25,13 @@ Object.assign(POLICIES, {
   A: { name: 'Anchor', insurer: 'Cindrel Assurance', sumMinor: 120_000_000, ambulance: '5,200', maternity: '51,500' },
   H: { name: 'Home', insurer: 'Yostrel Insurance', sumMinor: 130_000_000, ambulance: '6,200', maternity: '61,500' },
   T: { name: 'Sathi', insurer: 'Quorel General', sumMinor: 140_000_000, ambulance: '7,200', maternity: '71,500' },
+  U: { name: 'Shield', insurer: 'Vantrel Assurance', sumMinor: 160_000_000, ambulance: '9,200', maternity: '91,500' },
   B: { name: 'Aaram', insurer: 'Vantrel Assurance', sumMinor: 150_000_000, ambulance: '8,200', maternity: '81,500' },
+});
+// Two plans whose files lie in one case.
+Object.assign(POLICIES, {
+  P: { name: 'Prithvi Suraksha', insurer: 'Quorel General', sumMinor: 50_000_000, ambulance: '1,700', maternity: '33,700' },
+  F: { name: 'Tarang Family', insurer: 'Vantrel Assurance', sumMinor: 90_000_000, ambulance: '2,900', maternity: '66,500' },
 });
 const C = '2026-12-31T06:00:00Z';
 const ENV = { ...PROFILES['prod-2026-12-07'], CHAT_MULTI_POLICY_ENABLED: 'true' };
@@ -67,20 +73,31 @@ async function ask(spec, question, procedure = null) {
   return { answer, events, error, exchanges, logged, sent: chat.sent, calls: chat.sent.length, text: answer?.answer ?? '', shown: JSON.stringify([answer?.answer, answer?.card]) };
 }
 
+// A person and a mother with declared diabetes, both on every policy.
+const family = ids => ({
+  members: [{ id: 'm-self', relationship: 'self', display_name: 'Ravi Verma' }, { id: 'm-mother', relationship: 'mother', display_name: 'Sunita Verma' }],
+  rowsByHolding: Object.fromEntries(ids.map(id => [holdingId(id), ['self', 'mother'].map((relation, index) => ({ id: `row-${id}-${relation}`, holdingId: holdingId(id), memberId: `m-${relation}`, state: 'confirmed', page: 1 + index, insuredSince: null, listedConditions: null }))])),
+  declarations: [{ id: 'decl-mother', memberId: 'm-mother', kind: 'pre_existing_disease', label: 'Diabetes Mellitus', declaredToInsurer: true }],
+  memoryFacts: { async listCurrent() { return { facts: [] }; } },
+});
+
 const LEFT = (tag, date, running) => `${tag} is not used in this answer: the document I read says it ended on ${date}. If you renewed it, add the new policy document. This answer is about ${running}.`;
 const ENDED = (tag, date) => `${tag} has ended: the document I read says it ended on ${date}.`;
 const lineIn = (input, part) => input.payload.facts.find(slot => String(slot.value).includes(part))?.fact_id;
 const said = (answer, factsUsed) => ({ status: 'extracted_unverified', headline: answer, answer, member: null, evidence: [], factsUsed });
-async function askPorts({ held, question, env = {}, digest = null, history = [], traces = {}, reply = () => ({}), wording = null, insurers = {}, siblings = [], clauseTexts = {}, linked = {}, unnamed = false, stray = [], onlyWording = null, failing = [], calls = [] }) {
+async function askPorts({ held, question, env = {}, digest = null, history = [], traces = {}, reply = () => ({}), wording = null, insurers = {}, siblings = [], clauseTexts = {}, linked = {}, unnamed = false, stray = [], onlyWording = null, failing = [], calls = [], cases = {}, passages = null }) {
   const read = [];
   const inputs = [];
   const logged = [];
+  const stored = [];
+  // `cases` ({ [document id]: case id }): the case of a document; every other one is in the same case, c1.
+  const caseOf = id => cases[id] ?? 'c1';
   const ids = Object.keys(held).map(holdingId);
   const policyOf = id => id.slice(-1).toUpperCase();
   const digestLine = id => ({ id: `dl_${id}`, section: 'waiting', sub: 'specific', topic: digest.topic, source: 'own_pdf', documentId: `doc_${id}`, holdingId: id, page: 2, quote: digest.quote, statement: digest.quote, sourceRef: `op:${id}:0` });
   const service = createChatV1Service({
     chatRepository: {
-      async getThread() { return { id: 't1', householdId: 'h1', holdingId: null }; }, async mayReadHoldingFacts() { return true; }, async appendExchange() { return { assistantTurnId: 'turn1' }; },
+      async getThread() { return { id: 't1', householdId: 'h1', holdingId: null }; }, async mayReadHoldingFacts() { return true; }, async appendExchange(turn) { stored.push(turn); return { assistantTurnId: 'turn1' }; },
       async recentTurns() { return history; },
       async trace({ turnId }) { if (traces[turnId] === 'unreadable') throw new Error('trace'); return traces[turnId] ? { holdingIds: traces[turnId], chunkIds: [] } : null; },
     },
@@ -90,10 +107,11 @@ async function askPorts({ held, question, env = {}, digest = null, history = [],
       async readableDocuments({ documentIds }) { return new Set(documentIds); },
       async currentMemory({ holdingId: id }) { return held[policyOf(id)].map((item, index) => ({ id: `${id}-${index}`, factKey: item.factKey, tier: 'own_pdf', scopeKey: '', status: item.status ?? 'extracted_unverified', value: item.value, alternatives: item.alternatives ?? [], captureMethod: 'document', resolvesFactIds: [] })); },
     },
-    chunks: { async search() { return []; } },
+    // `passages`: what the vector search returns; without it nothing is embedded.
+    chunks: { async search() { return passages ?? []; } },
     clauses: { async searchClauses({ documentIds, limit, query }) { calls.push({documentIds,query}); if (documentIds.some(id => failing.includes(id))) throw new Error("search down"); return Object.keys(clauseTexts).filter(id => documentIds.includes(id)).slice(0, limit).map(id => ({ clauseId: `clause-${id}`, documentId: id, page: 1, text: clauseTexts[id], kind: clauseTexts[id].startsWith('Exclusions') ? 'exclusion' : 'clause', sectionPath: [], blockIndexes: [] })); } },
-    database: { async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? siblings.map(id => ({ id })) : /SELECT id, case_id/.test(sql) ? [] : ids.map(id => ({ id })); }, async one() { return { case_id: 'c1' }; } },
-    memory: { async embedQuery() { return null; } }, providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
+    database: { async many(sql, args) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? siblings.filter(id => caseOf(id) === args[1]).map(id => ({ id })) : /SELECT id, case_id/.test(sql) ? args[1].map(id => ({ id, case_id: caseOf(id) })) : ids.map(id => ({ id })); }, async one(sql, args) { return { case_id: caseOf(args[0]) }; } },
+    memory: { async embedQuery() { return passages && [0.1]; } }, providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
     insurerWording: {
       async planNamesFor({ holdingIds }) { return new Map(holdingIds.map(id => [id, unnamed ? { productName: null, insurerName: null } : { productName: POLICIES[policyOf(id)].name, insurerName: insurers[policyOf(id)] ?? POLICIES[policyOf(id)].insurer }])); },
       async readyFor() { return true; }, async pendingFor() { return false; },
@@ -111,7 +129,7 @@ async function askPorts({ held, question, env = {}, digest = null, history = [],
   await turn.run((name, data) => events.push([name, data]));
   const answer = events.find(([name]) => name === 'answer')?.[1];
   assert.ok(answer, JSON.stringify(events));
-  return { answer, text: answer.answer, shown: JSON.stringify(answer), meta: events.find(([name]) => name === 'meta')[1], read, calls: inputs.length, inputs, sent: JSON.stringify(inputs), logged };
+  return { answer, text: answer.answer, shown: JSON.stringify(answer), meta: events.find(([name]) => name === 'meta')[1], read, calls: inputs.length, inputs, sent: JSON.stringify(inputs), logged, stored };
 }
 
-export { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, holdingId, holdingsOfWordingDocuments, home, limitOf, lineIn, mat, run, said, sumOf };
+export { ENDED, ENV, LEFT, POLICIES, amb, ask, askPorts, ended, fact, family, holdingId, holdingsOfWordingDocuments, home, limitOf, lineIn, mat, run, said, sumOf };

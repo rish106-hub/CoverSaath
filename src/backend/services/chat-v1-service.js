@@ -905,14 +905,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
   // Wording of the case: the holding's own document (the schedule) and every other active document of the same household case (the T&C
   // wording uploaded beside it). Household and case scoped; ranked in code (clause-repository.js), no provider involved. Hits carry their own document id.
-  // A case that also holds a document of an ended policy out of scope (`endedDocumentIds`) is searched only in `documents`: an unlinked booklet there may be the ended policy's.
-  async function keywordClauses({ householdId, documents, message, endedDocumentIds = [], onUnlinked = null, onFailed = null }) {
+  // A case that also holds a document of a policy out of scope (`outOfScopeDocumentIds`) is searched only in `documents`: an unlinked booklet there may be that policy's.
+  async function keywordClauses({ householdId, documents, message, outOfScopeDocumentIds = [], onUnlinked = null, onFailed = null }) {
     if (!clauses) return [];
     const found = [];
     const searched = new Set();
     const caseOf = documentId => database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ? AND lifecycle_state = 'active'`, [documentId, householdId]);
-    const endedCases = new Set();
-    for (const documentId of endedDocumentIds) endedCases.add((await caseOf(documentId))?.case_id);
+    const mixedCases = new Set();
+    for (const documentId of outOfScopeDocumentIds) mixedCases.add((await caseOf(documentId))?.case_id);
     for (const { documentId } of documents) {
       const row = await caseOf(documentId);
       if (!row?.case_id || searched.has(row.case_id)) continue;
@@ -924,9 +924,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         try { return await clauses.searchClauses({ householdId, caseId: row.case_id, documentIds: ids, query: expandQuery(message), limit: KEYWORD_K }); }
         catch (error) { if (onFailed === null) throw error; onFailed(ids, error); return []; }
       };
-      const documentIds = [...new Set([documentId, ...siblings.map(item => item.id)])].filter(id => !endedCases.has(row.case_id) || documents.some(item => item.documentId === id));
+      const documentIds = [...new Set([documentId, ...siblings.map(item => item.id)])].filter(id => !mixedCases.has(row.case_id) || documents.some(item => item.documentId === id));
       // A file of no policy is not quoted, but it is searched: "not found in your documents" must be true of it too.
-      const unlinkedIds = onUnlinked === null ? [] : siblings.map(item => item.id).filter(id => !documentIds.includes(id) && !endedDocumentIds.includes(id));
+      const unlinkedIds = onUnlinked === null ? [] : siblings.map(item => item.id).filter(id => !documentIds.includes(id) && !outOfScopeDocumentIds.includes(id));
       if (unlinkedIds.length > 0) onUnlinked((await search(unlinkedIds)).map(hit => ({ id: hit.clauseId, documentId: hit.documentId, page: hit.page ?? null, text: hit.text, kind: hit.kind, sectionPath: hit.sectionPath, blockIndexes: hit.blockIndexes })));
       const hits = await search(documentIds);
       for (const hit of hits) found.push({ id: hit.clauseId, documentId: hit.documentId, page: hit.page ?? null, text: hit.text, kind: hit.kind, sectionPath: hit.sectionPath, blockIndexes: hit.blockIndexes });
@@ -1828,7 +1828,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let leftOutIds = [];
             // Every ended policy this answer does not use: the left-out ones, or those beside a named policy.
             let outOfScopeEnded = [];
-            let endedDocumentIds = [];
             let allTags = new Map();
             // A policy in scope has ended, in a household with two or more. No answer then works out a future date from its waits.
             let endedInScope = false;
@@ -1862,16 +1861,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   leftOutIds = gathered.holdingIds.filter(id => !inScope.includes(id));
                   context = { ...narrowContext(gathered, inScope, await holdingsAwaitingConfirmation(householdId)), droppedKeys: [...new Set(inScope.flatMap(id => gathered.droppedKeysOf.get(id) ?? []))] };
                 }
-                const scopeTags = inScope.map(id => allTags.get(id));
+                const inScopeNames = inScope.map(id => allTags.get(id));
                 endedNotes = [...ended].filter(([id]) => !named || id === named)
-                  .map(([id, endIso]) => ({ id, line: leftOutIds.includes(id) ? leftOutLine({ tag: allTags.get(id), endIso, runningTags: scopeTags }) : endedLine({ tag: allTags.get(id), endIso }) }));
+                  .map(([id, endIso]) => ({ id, line: leftOutIds.includes(id) ? leftOutLine({ tag: allTags.get(id), endIso, runningTags: inScopeNames }) : endedLine({ tag: allTags.get(id), endIso }) }));
               }
               endedInScope = context.holdingIds.some(id => ended.has(id));
               endedAmongSeveral = endedInScope && context.holdingIds.length >= 2;
               // "old", "last year" and a year say which policy is meant; no wording prints them, so as search words they would hide the line that answers.
               if (endedAmongSeveral) retrievalAsked = withoutPolicyNames({ text: withoutHistoryWords(retrievalAsked), holdingIds: context.holdingIds, names: planNames });
               outOfScopeEnded = [...ended.keys()].filter(id => !context.holdingIds.includes(id));
-              endedDocumentIds = [...new Set(gathered.documents.filter(item => outOfScopeEnded.includes(item.holdingId)).map(item => item.documentId))];
             }
             const leftOut = leftOutIds.length > 0;
             if (outOfScopeEnded.length > 0) {
@@ -1937,6 +1935,24 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 holdingLines = [`${nomineeWordingAnswer(clause.page)}\n\n${INSURER_SOURCE_LINE}`];
               }
             }
+            // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
+            // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
+            const overCap = caseRetrievalOn() && holdingLines.length === 0 && memoryAnswer === null && intent !== 'procedure_planning' && isOverCapQuestion({ question: message, facts: context.facts });
+            if (overCap) {
+              factKeys = [...factKeys, ...OVER_CAP_FACT_KEYS.filter(key => !factKeys.includes(key))];
+              primaryKeys = [...primaryKeys, ...OVER_CAP_FACT_KEYS.filter(key => !primaryKeys.includes(key))];
+              for (const key of OVER_CAP_FACT_KEYS) ownTopicKeys.add(key);
+            }
+            // KNO-353: the plan tag of every policy in scope, in a household with two or more; empty otherwise. The letters come from the whole household, so "Policy B" stays "Policy B".
+            const scopeTags = new Map([...allTags].filter(([id]) => context.holdingIds.includes(id)));
+            // A sum insured or premium that one policy in scope holds and another does not, or that the only one in scope lacks.
+            const holdsKey = (holdingId, key) => context.facts.some(fact => fact.factKey === key && (fact.holdingId == null || fact.holdingId === holdingId));
+            const asksOnly = SCHEDULE_ONLY_KEYS.filter(key => primaryKeys.includes(key));
+            const gapKeys = intent === 'procedure_planning' ? [] : asksOnly.filter(key => (scopeTags.size >= 2 ? context.facts.some(fact => fact.factKey === key) : !conflictKeys.has(key)) && ![...scopeTags.keys()].every(id => holdsKey(id, key)));
+            // THE SCOPE of KNO-353: a household with an ended policy, or a turn with such a missing value. Everywhere else the turn is exactly what it was before.
+            const namesPolicies = endedIds.size > 0 || gapKeys.length > 0;
+            const holdingTags = !multiPolicyOn() ? await planTagsOfTurn({ householdId, context }) : namesPolicies || scopeTags.size >= 2 ? scopeTags : new Map();
+            const outOfScopeDocumentIds = !namesPolicies ? [] : [...new Set(gathered.documents.map(item => item.documentId))].filter(id => !context.documents.some(item => item.documentId === id));
             // S7: PED context for a disease or case question, built by code from the member rows, declarations and dispute facts. It runs only after every
             // decline, member and memory answer above has settled (holdingLines empty, memoryAnswer null), never for planner turns or medical asks.
             // Any load failure leaves the turn exactly as it would be with the flag off.
@@ -1948,7 +1964,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 for (const holdingId of context.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) pedRows.push(row);
                 const { declarations: pedDeclarations } = await getDeclarations().list({ householdId, adultId: principal.adultId });
                 const { facts: pedDisputeFacts } = await memoryFacts.listCurrent({ householdId, adultId: principal.adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
-                pedContext = buildPedContext({ message: declineMessage, resolved, members, rows: pedRows, declarations: pedDeclarations, disputeFacts: pedDisputeFacts, facts: context.facts, conflictKeys, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10), tags: new Map([...allTags].filter(([id]) => context.holdingIds.includes(id))) });
+                pedContext = buildPedContext({ message: declineMessage, resolved, members, rows: pedRows, declarations: pedDeclarations, disputeFacts: pedDisputeFacts, facts: context.facts, conflictKeys, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10), tags: namesPolicies ? holdingTags : new Map() });
               } catch {
                 pedContext = null;
                 try { onEvent?.({ event: 'chat_ped_context', outcome: 'load_failed' }); } catch { /* logging never breaks a turn */ }
@@ -1958,14 +1974,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const endedWaitAsked = endedInScope && pedContextOn() && holdingLines.length === 0 && memoryAnswer === null && (primaryKeys.includes('waiting_ped') || chronicConditionIdsIn(declineMessage).length > 0);
             if (endedWaitAsked && !primaryKeys.includes('waiting_ped')) {
               factKeys = [...factKeys, 'waiting_ped']; primaryKeys = [...primaryKeys, 'waiting_ped']; ownTopicKeys.add('waiting_ped');
-            }
-            // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
-            // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
-            const overCap = caseRetrievalOn() && holdingLines.length === 0 && memoryAnswer === null && intent !== 'procedure_planning' && isOverCapQuestion({ question: message, facts: context.facts });
-            if (overCap) {
-              factKeys = [...factKeys, ...OVER_CAP_FACT_KEYS.filter(key => !factKeys.includes(key))];
-              primaryKeys = [...primaryKeys, ...OVER_CAP_FACT_KEYS.filter(key => !primaryKeys.includes(key))];
-              for (const key of OVER_CAP_FACT_KEYS) ownTopicKeys.add(key);
             }
             // EB-B2 (#847): bundle shadow on an answered turn, after the over-cap keys settle. Off unless CHAT_BUNDLE_SHADOW_ENABLED; counts-only event, never changes the answer.
             if (holdingLines.length === 0 && memoryAnswer === null) runBundleShadow({ env, onEvent, mayReadFacts, intent, factKeys: primaryKeys, context });
@@ -1988,11 +1996,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 procedureInsuredSince = null;
               }
             }
-            // KNO-353: the plan tag of every policy in scope, in a household with two or more; empty otherwise. The letters come from the whole household, so "Policy B" stays "Policy B".
-            const holdingTags = new Map([...(multiPolicyOn() ? allTags : await planTagsOfTurn({ householdId, context }))].filter(([id]) => context.holdingIds.includes(id)));
             const planOf = facts => planProcedure({ facts: Object.fromEntries(procedureInputFacts(facts).map(fact => [fact.factKey, { id: fact.sourceIds[0], status: fact.status, value: fact.value }])), procedure: procedure ?? {}, insuredSince: procedureInsuredSince });
             // Each running policy is planned from its own terms; an ended one from none, because a planned treatment cannot fall under it.
-            const plans = intent === 'procedure_planning' && multiPolicyOn() && holdingTags.size > 0
+            const plans = intent === 'procedure_planning' && namesPolicies
               ? new Map([...holdingTags.keys()].filter(id => !endedIds.has(id)).map(id => [id, planOf(context.facts.filter(fact => fact.holdingId == null || fact.holdingId === id))])) : null;
             const plan = plans ? joinPlans(plans, holdingTags) : intent === 'procedure_planning' ? planOf(context.facts) : null;
 
@@ -2017,7 +2023,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               : predicate(new Set(facts.map(fact => fact.factKey))));
             // The code answer: per holding, each line tagged with its policy, when the turn spans two or more holdings (not the planner, not the plan-name lines).
             const deterministicFor = args => (holdingTags.size === 0 || (args.holdingLines ?? []).length > 0 || (args.intent === 'procedure_planning' && (plans === null || (plan.checks.length === 0 && !endedInScope)))
-              ? buildDeterministicAnswer(args) : buildPerHoldingAnswer(args, holdingTags, { unread: gapKeys, plans, nameConflicts: multiPolicyOn() }));
+              ? buildDeterministicAnswer(args) : buildPerHoldingAnswer(args, holdingTags, { unread: gapKeys, plans, nameConflicts: namesPolicies }));
             const loweredAsked = asked.normalize('NFKC').toLowerCase();
             const matchedRules = TOPIC_RULES.filter(rule => rule.pattern.test(loweredAsked));
             const matchedRuleIds = new Set(matchedRules.map(rule => rule.id).filter(Boolean));
@@ -2048,28 +2054,25 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // held fact lacks. Specific conditions (knee, cataract, diabetes) stay beyond the fact. Terms are stems, so the prefixes match plural forms too.
             const leftover = residualTerms(asked, coveredTexts).filter(term => !GENERIC_CONDITION_NOUN.test(term));
             const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
-            // KNO-353: a sum insured or premium that one policy in scope holds and another does not. A model answer could let one
-            // policy's value stand for the other, so only code answers.
-            const holdsKey = (holdingId, key) => context.facts.some(fact => fact.factKey === key && (fact.holdingId == null || fact.holdingId === holdingId));
-            const asksOnly = SCHEDULE_ONLY_KEYS.filter(key => primaryKeys.includes(key));
-            const gapKeys = multiPolicyOn() && holdingTags.size > 0 && intent !== 'procedure_planning' ? asksOnly.filter(key => (hasFact(key) || !perHolding) && !(!perHolding && conflictKeys.has(key)) && ![...holdingTags.keys()].every(id => holdsKey(id, key))) : [];
             const valueQuestion = gapKeys.length > 0 && holdingLines.length === 0 && VALUE_QUESTION.test(normalise(message));
-            const gapServed = valueQuestion;
+            // With one policy in scope no other value can stand in, so the rest of the question still gets its answer and the missing value is said beside it.
+            const asksOtherTopic = topicGroups.some(group => !group.keys.some(key => SCHEDULE_ONLY_KEYS.includes(key)));
+            const gapBesideMore = gapKeys.length > 0 && !perHolding && (beyondFacts || asksOtherTopic) && !valueQuestion;
             // Only code answers when one policy's term could stand for another's: an ended policy beside another, the wait of an ended policy, or a sum insured or premium that one of them lacks.
             // A bill question with an ended policy left out keeps each policy's sum insured line: one wording quote would hide them.
-            const codeOnly = endedAmongSeveral || endedWaitAsked || gapKeys.length > 0 || (endedInScope && intent === 'procedure_planning') || (overCap && perHolding && leftOut);
+            const codeOnly = endedAmongSeveral || endedWaitAsked || (gapKeys.length > 0 && !gapBesideMore) || (endedInScope && intent === 'procedure_planning') || (overCap && perHolding && leftOut);
             // The reason a model answer is refused on this turn, or null.
             const refusalOf = (answer) => {
               const shown = [answer.text, answer.headline];
               const text = shown.join('\n');
               // WHY as written and not normalised: "on a policy, a limit applies" must not read as the tag "Policy A".
-              const scopeTags = context.holdingIds.map(id => allTags.get(id));
-              const holdsTag = outOfScopeEnded.some(id => !isOneWordName(allTags.get(id)) && !scopeTags.some(tag => tag.includes(allTags.get(id))) && text.split(allTags.get(id)).slice(1).some(after => !/^[\p{L}\p{N}]/u.test(after)));
+              const shownTags = context.holdingIds.map(id => allTags.get(id));
+              const holdsTag = outOfScopeEnded.some(id => !isOneWordName(allTags.get(id)) && !shownTags.some(tag => tag.includes(allTags.get(id))) && text.split(allTags.get(id)).slice(1).some(after => !/^[\p{L}\p{N}]/u.test(after)));
               if (outOfScopeEnded.length > 0 && (holdsTag || holdingsNamedApart({ text, candidates: outOfScopeEnded, others: context.holdingIds, names: planNames }).length > 0)) return 'left_out_policy_named';
               return null;
             };
             // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
-            const codeFullyAnswers = gapServed || (answersAllTopics && !beyondFacts);
+            const codeFullyAnswers = valueQuestion || (answersAllTopics && !beyondFacts);
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
             const generalWaitingAsked = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !beyondFacts && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
             // generalWaitingAsked: the all-waiting-periods question (adds the "specific diseases not found" line to the code answer, so it also holds when the model is off,
@@ -2122,7 +2125,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               if (vector) {
                 // Relevance floor: a passage must carry the question's content terms; weak vector neighbours are dropped, not shown.
-                passages = (await chunks.search({ householdId, holdingIds: context.holdingIds.length ? context.holdingIds : null, embedding: vector, limit: VECTOR_K })).filter(item => clearsRelevanceFloor(retrievalAsked, item.text));
+                passages = (await chunks.search({ householdId, holdingIds: context.holdingIds.length ? context.holdingIds : null, embedding: vector, limit: VECTOR_K })).filter(item => !outOfScopeDocumentIds.includes(item.sourceDocumentId) && clearsRelevanceFloor(retrievalAsked, item.text));
                 // Zero vector hits fall through to the keyword path (same household scope); only a vector that found passages stays 'vector'.
                 if (passages.length > 0) mode = 'vector';
               }
@@ -2149,7 +2152,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const linkedTo = id => context.documents.filter(item => item.documentId === id).map(item => holdingTags.get(item.holdingId)).filter(Boolean);
               const searchDocuments = async (args) => {
                 let error = null;
-                const hits = await keywordClauses({ householdId, onUnlinked, message: clauseMessage, ...args, ...(multiPolicyOn() && holdingTags.size > 0 ? { onFailed: (ids, cause) => { error = cause; const tags = ids.flatMap(linkedTo); unsearched.push(...(tags.length > 0 ? tags : [UNSEARCHED_FILE])); } } : {}) });
+                const hits = await keywordClauses({ householdId, onUnlinked, message: clauseMessage, ...args, ...(namesPolicies ? { onFailed: (ids, cause) => { error = cause; const tags = ids.flatMap(linkedTo); unsearched.push(...(tags.length > 0 ? tags : [UNSEARCHED_FILE])); } } : {}) });
                 return { hits, error };
               };
               let failure = null;
@@ -2160,7 +2163,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 for (const holdingId of context.holdingIds) {
                   const own = context.documents.filter(item => item.holdingId === holdingId);
                   const others = gathered.documents.map(item => item.documentId).filter(id => !own.some(item => item.documentId === id));
-                  const searched = await searchDocuments({ documents: own, endedDocumentIds: others });
+                  const searched = await searchDocuments({ documents: own, outOfScopeDocumentIds: others });
                   failure ??= searched.error;
                   const { hits, missing } = pick(searched.hits);
                   picked.push({ hits: hits.slice(0, share).map(hit => ({ ...hit, tag: holdingTags.get(holdingId) })), missing });
@@ -2168,11 +2171,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 clauseHits = picked.flatMap(item => item.hits);
                 missingTopics = picked[0].missing.filter(topic => picked.every(item => item.missing.includes(topic)));
               } else {
-                const searched = await searchDocuments({ documents: context.documents, endedDocumentIds });
+                const searched = await searchDocuments({ documents: context.documents, outOfScopeDocumentIds });
                 failure = searched.error;
                 ({ hits: clauseHits, missing: missingTopics } = pick(searched.hits));
                 // Whose clause it is, when two policies are in scope; a file linked to neither says so.
-                if (multiPolicyOn() && perHolding) clauseHits = clauseHits.map(hit => ({ ...hit, tag: linkedTo(hit.documentId).join(' and ') || UNLINKED_TAG }));
+                if (namesPolicies && perHolding) clauseHits = clauseHits.map(hit => ({ ...hit, tag: linkedTo(hit.documentId).join(' and ') || UNLINKED_TAG }));
               }
               const searchedTags = new Set(context.documents.map(item => holdingTags.get(item.holdingId)));
               if (failure !== null && [...searchedTags].every(tag => unsearched.includes(tag))) throw failure;
@@ -2310,12 +2313,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               return { ...answer, text: [answer.text, ...extra].join('\n') };
             };
             // A value question whose answer code gives anyway (model off, or it failed) says the same.
-            if (gapServed) deterministicBase = gapAnswer();
+            if (valueQuestion) deterministicBase = gapAnswer();
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = ownAndInsurer || (clauseHits.length === 0 && passages.length === 0);
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, tags: multiPolicyOn() ? holdingTags : new Map(), byHolding: insurerLinesByHolding, ownClauses: ownAndInsurer ? clauseHits : [] }), usedFacts: [] };
             // Wording quotes set under a policy's own values. With one policy in scope they carry its name too: the values above are named line by line.
-            const underValues = value => `${multiPolicyOn() && holdingTags.size === 1 ? `${[...holdingTags.values()][0]}: ` : ''}${value.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE)}`;
+            const underValues = value => `${holdingTags.size === 1 ? `${[...holdingTags.values()][0]}: ` : ''}${value.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE)}`;
             // No current chat grant for any ready provider (purpose + recipient + scope) means no model call: the deterministic answer stands (audit F1).
             // Nothing in the wording or the facts speaks to a coverage question: no model call, the fixed unknown answer stands.
             const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && insurerModelLines.length === 0 && !answersTopic;
@@ -2394,7 +2397,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               && !context.facts.some(fact => fact.factKey.startsWith('ncb_') && fact.sourceTier === 'own_pdf' && fact.value?.bp > 0)) {
               // Review R2c: only the person's own schedule document may back a No. A linked insurer wording document (own: false) is generic text, not this person's printed row.
               const ownDocumentIds = new Set(context.documents.filter(item => item.own === true).map(item => item.documentId));
-              const bonusCandidates = ownDocumentIds.size > 0 ? await keywordClauses({ householdId, documents: context.documents, endedDocumentIds, message: 'cumulative bonus no claim bonus' }) : [];
+              const bonusCandidates = ownDocumentIds.size > 0 ? await keywordClauses({ householdId, documents: context.documents, outOfScopeDocumentIds, message: 'cumulative bonus no claim bonus' }) : [];
               scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: bonusCandidates.filter(clause => ownDocumentIds.has(clause.documentId)) });
               // Review round 2: a holding can be built from a wording booklet upload, so "own" is not enough; the row must come from a policy_schedule document.
               if (scheduleRowHit) {
@@ -2653,9 +2656,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // A question that is not a plain value question ("Kitna sum insured hai mera?", "Can I pay my premium in instalments?"): who holds the value and who does not
               // comes first, then each policy's own wording. With no wording line, code says which part it answered.
-              if (gapKeys.length > 0 && !valueQuestion && !overCap && answerSource === 'deterministic' && !specLead && holdingLines.length === 0 && memoryAnswer === null) {
+              if (gapKeys.length > 0 && !valueQuestion && !overCap && answerSource === 'deterministic' && !codeVerdict && !specLead && holdingLines.length === 0 && memoryAnswer === null) {
                 const quotes = showInsurerDeterministic ? `\n\n${underValues(text)}`
-                  : clauseHits.length > 0 ? `\n\n${[buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys: new Set(), clauses: clauseHits, searchedClauses: true, missingTopics: [], holdingLines, namedKeys }).text, ...noClauseLines()].join('\n')}` : '';
+                  : clauseHits.length > 0 && !declinedAfterUnknown ? `\n\n${[buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys: new Set(), clauses: clauseHits, searchedClauses: true, missingTopics: [], holdingLines, namedKeys }).text, ...noClauseLines()].join('\n')}` : '';
                 const held = gapAnswer({ partOnly: quotes === '' });
                 text = `${held.text}${quotes}`; usedFacts = held.usedFacts;
               }
@@ -2737,7 +2740,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
               const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? (codeOnly && perHolding ? insurerLines : insurerLines.slice(0, 2)) : pointerLines;
-              sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses, documents: context.documents, holdingIds: context.holdingIds, linkedOnly: multiPolicyOn() && holdingTags.size > 0 });
+              sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses, documents: context.documents, holdingIds: context.holdingIds, linkedOnly: namesPolicies });
               // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
               // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
               for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}`, holding_id: item.holdingId ?? null });
@@ -3037,10 +3040,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // KNO-353: code text added after the guard, to answer and card alike. `holdingLines` is every decline, memory, identity or chat-history reply.
             // A question about one member carries that member's name before the same text.
             const onlyWordingState = [WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT].some(state => text === state || (memberPrefix && text.endsWith(`): ${state}`)));
-            // THE SEAL: the one exit of every answer path. In a household with two or more policies the text names each policy whose term it shows, and an
+            // THE SEAL: the one exit of every answer path. In the scope of KNO-353 (`namesPolicies`) the text names each policy whose term it shows, and an
             // ended one carries its line. A path that shows a term needs no code of its own for this. With an ended policy in scope, a text
-            // that mixes named and unnamed terms is not shown; with only running ones it is shown under every name, and logged.
-            const answersFromPolicies = holdingTags.size > 0 && multiPolicyOn() && holdingLines.length === 0 && !providerUnavailable;
+            // that mixes named and unnamed terms is not shown; with only running ones it is shown as it is, and logged.
+            const answersFromPolicies = namesPolicies && holdingLines.length === 0 && !providerUnavailable;
             const shown = answersFromPolicies ? shownHoldings({ card: guarded?.card, sources, usedFacts }) : [];
             const seal = sealPrefix({ text, shown, tags: holdingTags, found: answersFromPolicies && status === 'evidence_found', strict: endedInScope });
             if (seal.unnamed) { try { onEvent?.({ event: 'chat_policy_unnamed', outcome: 'shown' }); } catch { /* logging never breaks a turn */ } }
@@ -3055,8 +3058,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const codeNotes = [...endedNotes.filter(note => !asking || shown.includes(note.id)).map(note => note.line),
               ...(!asking && unsearched.length > 0 ? [notSearchedLine([...new Set(unsearched)])] : []),
               ...(!asking && unlinkedSkipped && (status === 'unknown' || gapKeys.length > 0) ? [NOT_SEARCHED_LINE] : [])];
-            const notesOwed = codeNotes.length > 0 && holdingLines.length === 0 && !onlyWordingState && !providerUnavailable;
-            const withCodeLines = value => `${privacyLine !== null ? `${privacyLine}\n\n` : ''}${seal.prefix}${value}${notesOwed ? `\n\n${codeNotes.join('\n')}` : ''}`;
+            // The missing value of the one policy in scope, when the answer above it was written by another path. It is owed whatever that path came to.
+            const gapLine = gapBesideMore ? `${[...holdingTags.values()][0]}: I have not read ${gapKeys.map(topicName).join(' or ')} for this policy yet.` : '';
+            const notes = holdingLines.length > 0 ? [] : [...(gapLine !== '' && !text.includes(gapLine) ? [gapLine] : []), ...(onlyWordingState || providerUnavailable ? [] : codeNotes)];
+            const notesOwed = notes.length > 0;
+            const withCodeLines = value => `${privacyLine !== null ? `${privacyLine}\n\n` : ''}${seal.prefix}${value}${notesOwed ? `\n\n${notes.join('\n')}` : ''}`;
             // The buttons of an open conflict carry values too, and two policies' readings can stand side by side.
             const tagOfConflict = id => holdingTags.get(context.conflicts.find(item => item.id === id)?.holdingId);
             if (answersFromPolicies && guarded?.card?.choices?.length > 0) guarded = { ...guarded, card: { ...guarded.card, choices: guarded.card.choices.map(choice => (tagOfConflict(choice.conflictId)
