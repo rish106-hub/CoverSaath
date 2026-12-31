@@ -1,0 +1,53 @@
+// Decides which of a household's policies have ended, which questions keep them in the answer, and the sentence that says so (KNO-353). It exists so a
+// household-wide chat answer never presents an ended policy as current cover. Pure: no storage, no model, no clock; the caller passes today's day.
+// An end day that is missing, impossible, disputed or read two ways is unknown, and an unknown policy counts as running.
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
+const END_DAY_KEYS = Object.freeze(['end_date', 'policy_period']);
+const HISTORY_KEYS = Object.freeze(['renewal_date', 'end_date', 'policy_period', 'start_date', 'issue_date']);
+const HISTORY_WORDS = /\b(?:ended|expired|lapsed|previous|earlier|old|former|past|last\s+year|last\s+policy|pichla|pichle|pichli|purana|purane|purani)\b/;
+const LIST_QUESTION = /\b(?:which|what|how\s+many)\s+(?:policy|policies|plan|plans)\s+(?:do|did)\s+(?:i|we)\s+have\b|\b(?:list|show)\s+(?:me\s+)?(?:all\s+)?(?:my|our)\s+(?:policies|plans)\b/;
+// WHY the checks around it: "20255" and "2025.50" are not years; "05.03.2025" holds one.
+const YEAR = /(?<!\d)(?:199\d|20\d{2})(?!\d)(?![.,]\d)/g;
+const MONEY_BEFORE = /(?:\brs\.?|\binr|\u20b9)\s*$/;
+const MONEY_AFTER = /^\s*(?:rupees\b|lakhs?\b|crores?\b|\/-)/;
+
+const isRealDay = iso => {
+  if (typeof iso !== 'string' || !ISO_DAY.test(iso)) return false;
+  const day = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === iso;
+};
+
+const dayText = (iso) => {
+  const [, year, month, day] = ISO_DAY.exec(iso);
+  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
+};
+
+/** Map<holdingId, endIso> of the policies whose known end day is before `todayIso`, in `holdingIds` order. `conflicts`: the open ones only. */
+export function endedPolicies({ holdingIds, facts, conflicts, todayIso }) {
+  const ended = new Map();
+  for (const holdingId of holdingIds) {
+    if (conflicts.some(conflict => conflict.holdingId === holdingId && END_DAY_KEYS.includes(conflict.factKey))) continue;
+    const valueOf = factKey => facts.find(fact => fact.holdingId === holdingId && fact.factKey === factKey)?.value;
+    const read = [valueOf('end_date')?.iso, valueOf('policy_period')?.endIso].filter(iso => iso !== undefined && iso !== null);
+    if (read.length === 0 || !read.every(iso => isRealDay(iso) && iso === read[0])) continue;
+    if (read[0] < todayIso) ended.set(holdingId, read[0]);
+  }
+  return ended;
+}
+
+const namesAYear = text => [...text.matchAll(YEAR)].some(hit => !MONEY_BEFORE.test(text.slice(0, hit.index)) && !MONEY_AFTER.test(text.slice(hit.index + hit[0].length)));
+
+/** True for a question about the past or about which policies there are: the answer then keeps ended policies and says that they ended. */
+export function keepsEndedPolicies({ message, primaryKeys }) {
+  if (primaryKeys.some(key => HISTORY_KEYS.includes(key))) return true;
+  const text = String(message ?? '').normalize('NFKC').toLowerCase();
+  return HISTORY_WORDS.test(text) || LIST_QUESTION.test(text) || namesAYear(text);
+}
+
+/** FOR LEGAL REVIEW: the line for an ended policy the answer does not use. `runningTags`: the policies it is about. */
+export const leftOutLine = ({ tag, endIso, runningTags }) => `${tag} is not used in this answer: the document I read says it ended on ${dayText(endIso)}. If you renewed it, add the new policy document. This answer is about ${runningTags.join(' and ')}.`;
+
+/** FOR LEGAL REVIEW: the line for an ended policy the answer does use. */
+export const endedLine = ({ tag, endIso }) => `${tag} has ended: the document I read says it ended on ${dayText(endIso)}.`;

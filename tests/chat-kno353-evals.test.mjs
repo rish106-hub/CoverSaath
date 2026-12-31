@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
+import { endedPolicies, keepsEndedPolicies } from '../src/features/insurance-rules/ended-policies.js';
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
@@ -293,6 +294,7 @@ test('E16 a member answer is unchanged', async () => {
   const row = await pair(E16);
   assert.ok(row.now.logged.some(event => event.event === 'chat_member_served'), 'the member table did not answer');
   assertBase(row); noLine(row.now);
+  traced(row.now, ['N', 'R']);
 });
 
 const CLARIFY = { status: 'extracted_unverified', intro: 'To check how your policy treats this, a couple of quick details will help.', questions: [
@@ -445,7 +447,7 @@ test('X10 X11 history questions keep the ended policy and say it ended', async (
     tail(row, [ENDED(POLICIES[id].name, '5 March 2025')]);
     assert.ok(!row.now.shown.includes(NOT_USED), key);
   }
-  const { twin, now } = await withTwin({ K: [ended('2025-03-05')], D: [run] }, ['D'], 'Is ambulance covered if we are told to shift hospitals?');
+  const { twin, now } = await withTwin({ K: [ended('2025-03-05'), limitOf('K')], D: [run, limitOf('D')] }, ['D'], 'Is ambulance covered if we are told to shift hospitals?');
   holds(twin, '6,500');
   assert.equal(now.text, `${twin.text}\n\n${LEFT('Karvi Shield Plus', '5 March 2025', 'Dhruvika Arogya')}`);
 });
@@ -463,7 +465,12 @@ test('X12 a question naming one policy', async () => {
   assertBase(b); noLine(b.now);
 });
 
-test('X17 no line on the provider-unavailable text', async () => {
+test('X17 no line on a clarifying question or the provider-unavailable text', async () => {
+  const asked = await ask(home({ K: [ended('2025-03-05')], L: [run] }, { mode: 'cite', agent: clarifyAgent, env: { ...ENV, CHAT_CLARIFY_ENABLED: 'true' } }), 'Does my policy cover robotic surgery?');
+  same3(asked);
+  assert.ok(asked.answer.card.clarifications, asked.text);
+  noLine(asked);
+  traced(asked, ['K', 'L']);
   const pack = buildPack();
   const down = await ask(home({ K: [ended('2025-03-05')], L: [run] }, { mode: 'cite', agent: downAgent, linkedPacks: { 'hold-k': packOf('K', amb), 'hold-l': pack } }), 'Does my policy cover robotic surgery?');
   same3(down);
@@ -489,14 +496,43 @@ test('X32 the nominee pointer is unchanged when one of two policies ended', asyn
   assertBase(row); noLine(row.now);
 });
 
+test('X38 the stored trace of a decline still names the ended policy, so deleting it removes the turn', async () => {
+  const now = await ask(home({ D: [ended('2025-03-05')], K: [run] }), 'Will my claim be approved?');
+  same3(now); noLine(now);
+  traced(now, ['D', 'K']);
+});
+
 test('X33 clauses of an ended policy filed in the same case are not quoted', async () => {
-  // The harness lists the holding ids as the case's documents, so the ended policy's document is one of them here.
-  const options = { linkedPacks: {}, clauseDocumentByHolding: { 'hold-k': 'hold-k', 'hold-m': 'doc_m' }, ownClauses: [{ clauseId: 'clause-1', page: 1, kind: 'clause', text: 'Ambulance charges are payable up to Rs 1,500 per hospitalisation.' }] };
+  // The harness lists doc-own-quality as every case's other document, so the ended policy owns that one here.
+  const options = { linkedPacks: {}, clauseDocumentByHolding: { 'hold-k': 'doc-own-quality', 'hold-m': 'doc_m' }, ownClauses: [{ clauseId: 'clause-1', page: 1, kind: 'clause', text: 'Ambulance charges are payable up to Rs 1,500 per hospitalisation.' }] };
   const both = await ask(home({ K: [run], M: [run] }, options), AMB);
-  assert.ok(JSON.stringify(both.answer.sources).includes('hold-k'), 'control: the case search reaches the other document');
+  assert.ok(JSON.stringify(both.answer.sources).includes('doc-own-quality'), 'control: the document is quoted while the policy runs');
   const now = await ask(home({ K: [ended('2025-03-05')], M: [run] }, options), AMB);
   same3(now);
-  assert.ok(now.answer.sources.length > 0 && !JSON.stringify(now.answer.sources).includes('hold-k'), JSON.stringify(now.answer.sources));
+  assert.ok(now.answer.sources.length > 0 && !JSON.stringify(now.answer.sources).includes('doc-own-quality'), JSON.stringify(now.answer.sources));
+});
+
+test('X35 which questions keep ended policies: words, lists and years, each way', () => {
+  const keeps = message => keepsEndedPolicies({ message, primaryKeys: ['ambulance_limit'] });
+  for (const message of ['Did my policy LAPSED cover this?', 'my last  year cover', 'purani policy', 'Which plans do we have?', 'How many policies do I have', 'show me all my policies', 'list our plans', 'cover in 1999?', 'cover in 2025, was it paid?', 'hours 2025', 'covered on 05.03.2025?']) assert.equal(keeps(message), true, message);
+  for (const message of ['Is it covered if told to stay?', 'Will it expire?', 'pasta', 'Rs 2000', 'Rs. 2000', 'INR 2000', '\u20b9 2000', '2000 rupees', '2000 lakh', '2000/-', '2000 crore', '2000.50 rupees', 'code 20255', '2100', 'which policy covers it?']) assert.equal(keeps(message), false, message);
+  for (const key of ['renewal_date', 'end_date', 'policy_period', 'start_date', 'issue_date']) assert.equal(keepsEndedPolicies({ message: 'x', primaryKeys: [key] }), true, key);
+});
+
+test('X36 an unreadable end day never marks a policy as ended', () => {
+  const endOf = (values, conflicts = []) => endedPolicies({ holdingIds: ['h'], conflicts, todayIso: '2026-12-31', facts: Object.entries(values).map(([factKey, value]) => ({ holdingId: 'h', factKey, value })) }).get('h');
+  assert.equal(endOf({ end_date: { iso: '2026-12-30' } }), '2026-12-30');
+  assert.equal(endOf({ end_date: { iso: '2025-03-05' }, policy_period: { startIso: '2024-03-06' } }), '2025-03-05');
+  for (const values of [{}, { end_date: null }, { end_date: { iso: '' } }, { end_date: { iso: '05/03/2025' } }, { end_date: { iso: '2025-02-30' } }, { end_date: { iso: '2025-13-01' } }, { end_date: { iso: '2025-02-30' }, policy_period: { endIso: '2025-03-05' } }, { end_date: { iso: '2026-12-31' } }]) assert.equal(endOf(values), undefined, JSON.stringify(values));
+  assert.equal(endOf({ end_date: { iso: '2025-03-05' } }, [{ holdingId: 'h', factKey: 'sum_insured' }]), '2025-03-05');
+});
+
+test('X37 a member answer still reads and traces every policy, the ended one included', async () => {
+  const conflictsByHolding = { 'hold-n': [{ id: 'c1', factKey: 'sum_insured', candidateFactIds: [] }] };
+  const now = await ask(home({ N: [ended('2025-03-05')], R: [run] }, { household: FAMILY, conflictsByHolding }), 'Who is covered under my policy?');
+  same3(now); noLine(now);
+  traced(now, ['N', 'R']);
+  assert.deepEqual(now.exchanges[0].trace.conflictIds, ['c1']);
 });
 
 // The digest path (CHAT_DIGEST_ENABLED) calls the model before any search. One insurer line per policy.

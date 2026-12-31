@@ -30,6 +30,7 @@ import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, IDENTITY_LINE_SHAPE, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insurance-rules/plan-tag.js';
 import { heldCompareNames, heldCompareText, mayNameComparedInsurer, namedHolding, unheldComparedInsurers } from '../../features/insurance-rules/named-holding.js';
+import { endedLine, endedPolicies, keepsEndedPolicies, leftOutLine } from '../../features/insurance-rules/ended-policies.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -247,12 +248,15 @@ export const CLARIFY_BUDGET_MS = 6000;
 // dep-contact: the insurer contact lookup of a Depends answer (holding, insurer, cached contacts) gets this long; past it the answer goes out without the card.
 export const DEPENDS_CONTACT_BUDGET_MS = 1500;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
-// The turn's context for a question that names one policy (#844): only that holding's facts, conflicts and documents. Items with no holding are
-// household-wide and stay. `awaiting` is decided for the named holding alone: another policy still waiting for confirmation must not put the
-// confirm-your-plan text on a question about this one.
-export function narrowContext(context, holdingId, awaitingRows) {
-  const ofHolding = item => item.holdingId === holdingId || item.holdingId == null;
-  return { ...context, holdingIds: [holdingId], facts: context.facts.filter(ofHolding), conflicts: context.conflicts.filter(ofHolding), documents: context.documents.filter(ofHolding), awaiting: awaitingRows.some(row => row.id === holdingId) };
+// KNO-353: values only the person's schedule holds. A policy wording never prints them, so searching it or asking the model cannot fill a missing one.
+const SCHEDULE_ONLY_KEYS = Object.freeze(['sum_insured', 'premium_total']);
+// The turn's context for some of the holdings: the one a question names (#844), or the running ones (KNO-353). Only their facts, conflicts and
+// documents. Items with no holding are household-wide and stay. `awaiting` is decided for these holdings alone: another policy still waiting for
+// confirmation must not put the confirm-your-plan text on a question about them. `wanted`: one holding id or a list.
+export function narrowContext(context, wanted, awaitingRows) {
+  const holdingIds = [wanted].flat();
+  const ofHolding = item => holdingIds.includes(item.holdingId) || item.holdingId == null;
+  return { ...context, holdingIds, facts: context.facts.filter(ofHolding), conflicts: context.conflicts.filter(ofHolding), documents: context.documents.filter(ofHolding), awaiting: awaitingRows.some(row => holdingIds.includes(row.id)) };
 }
 
 // A model answer resting on two or more policies must say which is which, or one policy's terms read as the other's. A holding with no
@@ -878,8 +882,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
 
   // Wording of the case: the holding's own document (the schedule) and every other active document of the same household case (the T&C
-  // wording uploaded beside it). Household and case scoped; ranked in code (clause-repository.js), no provider involved. Hits carry their own document id.
-  async function keywordClauses({ householdId, documents, message }) {
+  // wording uploaded beside it), except `leftOutDocumentIds` (an ended policy's documents filed in the same case). Household and case scoped; ranked in code (clause-repository.js), no provider involved. Hits carry their own document id.
+  async function keywordClauses({ householdId, documents, message, leftOutDocumentIds = [] }) {
     if (!clauses) return [];
     const found = [];
     const searched = new Set();
@@ -890,7 +894,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // A document whose clauses were never derived (memorise ran without embeddings) is derived now, once; a failure leaves the search as is.
       try { await memory.ensureDocumentClauses?.({ householdId, documentId }); } catch { /* retrieval falls back to the clauses that exist */ }
       const siblings = await database.many(`SELECT id FROM document_uploads WHERE household_id = ? AND case_id = ? AND lifecycle_state = 'active' ORDER BY id LIMIT ?`, [householdId, row.case_id, MAX_CASE_DOCUMENTS]);
-      const documentIds = [...new Set([documentId, ...siblings.map(item => item.id)])];
+      const documentIds = [...new Set([documentId, ...siblings.map(item => item.id)])].filter(id => !leftOutDocumentIds.includes(id));
       const hits = await clauses.searchClauses({ householdId, caseId: row.case_id, documentIds, query: expandQuery(message), limit: KEYWORD_K });
       for (const hit of hits) found.push({ id: hit.clauseId, documentId: hit.documentId, page: hit.page ?? null, text: hit.text, kind: hit.kind, sectionPath: hit.sectionPath, blockIndexes: hit.blockIndexes });
     }
@@ -1127,7 +1131,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
 
   // Words a short answer over redacted facts. Resolves { text, factsUsed, meta } or null (use the deterministic answer).
-  async function modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal, deadlineAt = null, membersLoaded = true }) {
+  async function modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal, deadlineAt = null, membersLoaded = true, holdingTags = new Map() }) {
     if (!gateway?.enabled || !membersLoaded) return null;
     let memoLoad;
     const loader = () => (memoLoad ??= loadKnownIdentifiers(householdId));
@@ -1141,9 +1145,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     }
     // #263: with two or more linked policies in an owner's household-wide turn, each slot label names the policy it came from. The name is the public
     // catalogue name of the holding's insurer pack, else a neutral letter label: the sealed or typed plan name is never read here. A non-owner turn and a
-    // single holding get no tag, so their prompt is unchanged. A failed name read leaves every holding with its neutral label.
-    const tags = await planTagsOfTurn({ householdId, context });
-    const tagOf = ({ fact = null, passage = null } = {}) => planTagSuffix(tags, slotHoldingIds({ fact, passage, documents: context.documents }));
+    // single holding get no tag, so their prompt is unchanged. A failed name read leaves every holding with its neutral label. The caller passes the turn's
+    // own tags, so the model and the answer use the same letters when an ended policy is left out (KNO-353).
+    const tagOf = ({ fact = null, passage = null } = {}) => planTagSuffix(holdingTags, slotHoldingIds({ fact, passage, documents: context.documents }));
     const aliasToFact = new Map();
     // T3.7b: the printed text, document and page behind each slot, so a model evidence span can become a display quote (evidence-span.js).
     const spanCandidates = new Map();
@@ -1287,14 +1291,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
   // model answered, cited a digest line or fact, did not rest on nothing, and the guard releases the card; the card's evidence is the verbatim quote of
   // each cited line (never the statement), with the tier explicit. Anything else returns { served: null, reason } and chat takes today's path.
-  async function answerFromDigest({ householdId, adultId, message, history, context, relevant, plan, lines, startedAt, signal, deadlineAt, membersLoaded = true, holdingTags = new Map(), narrowed = false }) {
+  async function answerFromDigest({ householdId, adultId, message, history, context, relevant, plan, lines, startedAt, signal, deadlineAt, membersLoaded = true, holdingTags = new Map(), narrowed = false, leftOut = false }) {
     const sha = value => createHash('sha256').update(String(value), 'utf8').digest('hex').slice(0, 32);
     const passages = lines.map(line => ({
       id: `digest:${line.id}`, text: `${line.statement} Quote: "${line.quote}"`, scope: line.source === 'own_pdf' ? 'digest_own' : 'digest_insurer', unredacted: true, digestLine: line,
       ...(line.source === 'own_pdf' ? {} : { line: { page: line.page } }),
     }));
     const sentIds = passages.map(item => item.id);
-    const model = await modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal, deadlineAt, membersLoaded });
+    const model = await modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal, deadlineAt, membersLoaded, holdingTags });
     const calls = modelCalls(model);
     const spent = model?.meta ?? null;
     if (!model || model.failed) return { served: null, reason: DIGEST_FAIL_REASONS.get(model?.failed) ?? 'unknown', calls, sentIds, spent, errorClass: model?.errorClass, errorCode: model?.errorCode };
@@ -1349,7 +1353,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
       factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page), ...(isReviewedTermSourceId(fact.sourceIds[0]) ? { label: INSURER_REVIEWED_LABEL } : {}) });
     }
-    const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) }, { holdingScope: multiPolicyOn() && narrowed ? context.holdingIds : null });
+    const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) }, { holdingScope: multiPolicyOn() && (narrowed || leftOut) ? context.holdingIds : null });
     if (!guarded.released) {
       try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
       return { served: null, reason: 'guard', calls, sentIds, spent };
@@ -1786,12 +1790,33 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let context = gathered;
             let narrowed = false;
             let planNames = new Map();
+            // KNO-353: ended policies are left out of a question about current cover, or kept and named as ended. `leftOut` is not `narrowed`: two or more
+            // running policies may remain, so the checks that a model answer names its policies still apply.
+            let leftOut = false;
+            let leftOutDocumentIds = [];
+            let allTags = new Map();
+            let endedNotes = [];
             if (multiPolicyOn() && gathered.mayReadFacts === true && gathered.holdingIds.length >= 2) {
               try { planNames = await insurerWording?.planNamesFor?.({ householdId, holdingIds: gathered.holdingIds }) ?? new Map(); } catch { planNames = new Map(); }
               const named = namedHolding({ message: declineAsked, holdingIds: gathered.holdingIds, names: planNames });
               if (named) {
                 context = narrowContext(gathered, named, await holdingsAwaitingConfirmation(householdId));
                 narrowed = true;
+              }
+              const ended = endedPolicies({ holdingIds: gathered.holdingIds, facts: gathered.facts, conflicts: gathered.conflicts, todayIso: clock().toISOString().slice(0, 10) });
+              // WHY not with a memory answer (member, memory, claim route) or an identity question: those read every policy and get no line.
+              if (ended.size > 0 && memoryAnswer === null && !isIdentityQuestion(declineAsked)) {
+                allTags = await planTagsOfTurn({ householdId, context: gathered });
+                const running = gathered.holdingIds.filter(id => !ended.has(id));
+                // WHY the person's own words too: the router's rewrite can drop "expired" or "pichla".
+                leftOut = !narrowed && running.length > 0 && ![declineMessage, asked].some(text => keepsEndedPolicies({ message: text, primaryKeys }));
+                if (leftOut) {
+                  context = narrowContext(gathered, running, await holdingsAwaitingConfirmation(householdId));
+                  leftOutDocumentIds = gathered.documents.map(item => item.documentId).filter(id => !context.documents.some(item => item.documentId === id));
+                }
+                const runningTags = running.map(id => allTags.get(id));
+                endedNotes = [...ended].filter(([id]) => !named || id === named)
+                  .map(([id, endIso]) => (leftOut ? leftOutLine({ tag: allTags.get(id), endIso, runningTags }) : endedLine({ tag: allTags.get(id), endIso })));
               }
             }
             // R3c NF3: see settleClashLines.
@@ -1835,9 +1860,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else holdingLines = [];
             // DG27 (owner order 2026-12-03): the nominee pointer cites the page of the insurer wording's clause headed "Nomination" and shows that clause as its
             // card source. Only for one linked holding whose cached pack prints such a clause (by heading identity, never a best-match line); otherwise the
-            // reply is today's, byte-equal. It never holds a name, runs after every decline above (their order is unchanged) and never nudges or waits on FSS.
+            // reply is today's, byte-equal (also when an ended policy was left out: a decline does not change). It never holds a name, runs after every decline above (their order is unchanged) and never nudges or waits on FSS.
             let pointerLines = [];
-            if (declineKind === 'schedule_pointer' && holdingLines[0] === NOMINEE_ANSWER && mayReadFacts && insurerWording && context.holdingIds.length === 1) {
+            if (declineKind === 'schedule_pointer' && holdingLines[0] === NOMINEE_ANSWER && mayReadFacts && insurerWording && context.holdingIds.length === 1 && !leftOut) {
               let clause = null;
               try { clause = await insurerWording.headedClause?.({ householdId, holdingIds: context.holdingIds, title: NOMINATION_TITLE }) ?? null; } catch { clause = null; }
               if (clause && Number.isInteger(clause.page) && clause.page > 0) {
@@ -1907,7 +1932,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // #679: coverage is keyed by (holding, topic). In an owner's household-wide turn over two or more holdings, a topic is covered only when every
             // holding holds it (a fact with no holding counts for every holding), so a fact of one policy never stands in for another. One holding:
             // the union key set, exactly as before.
-            const holdingTags = await planTagsOfTurn({ householdId, context });
+            // KNO-353: with an ended policy left out the tags still come from the whole household, so "Policy B" stays "Policy B"; one running policy needs none.
+            const holdingTags = !leftOut ? await planTagsOfTurn({ householdId, context })
+              : new Map(context.holdingIds.length >= 2 ? [...allTags].filter(([id]) => context.holdingIds.includes(id)) : []);
             const perHolding = holdingTags.size >= 2;
             const coveredFor = (facts, predicate) => (perHolding
               ? [...holdingTags.keys()].every(holdingId => predicate(new Set(facts.filter(fact => fact.holdingId == null || fact.holdingId === holdingId).map(fact => fact.factKey))))
@@ -1945,7 +1972,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const leftover = residualTerms(asked, coveredTexts).filter(term => !GENERIC_CONDITION_NOUN.test(term));
             const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
             // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
-            const codeFullyAnswers = answersAllTopics && !beyondFacts;
+            // KNO-353: one policy holds the asked sum insured or premium and another does not. The per-policy code answer says so; no search or model call replaces it.
+            const scheduleGap = multiPolicyOn() && perHolding && !narrowed && !beyondFacts && intent !== 'procedure_planning' && answersTopic && primaryKeys.every(key => SCHEDULE_ONLY_KEYS.includes(key));
+            const codeFullyAnswers = scheduleGap || (answersAllTopics && !beyondFacts);
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
             const generalWaitingAsked = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !beyondFacts && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
             // generalWaitingAsked: the all-waiting-periods question (adds the "specific diseases not found" line to the code answer, so it also holds when the model is off,
@@ -1963,7 +1992,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // W2 spec D3 + F5: the digest step runs BEFORE any insurer search, wording wait, embedding, vector or clause retrieval: a served digest turn pays for
             // none of them; those run only on the fallback. Where a stored fact answers every topic, retrieval never runs (it needs !answersTopic), so the code-answer test
             // can be made now on the same inputs. Only where code has not answered and nothing fixed applies. Owner only; at most two model calls per turn.
-            if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && context.holdingIds.length > 0) {
+            if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && !scheduleGap && context.holdingIds.length > 0) {
               let codeAnswers = false;
               if (codeFullyAnswers && intent !== 'procedure_planning') {
                 const early = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, namedKeys, topicPhrase: topicPhrase(asked) });
@@ -1977,7 +2006,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 else if (lines.length === 0) fallbackReason = 'no_lines';
                 else if (digest) {
                   stage('model');
-                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded, holdingTags, narrowed });
+                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded, holdingTags, narrowed, leftOut });
                   digestCalls = tried.calls; digestSent = tried.sentIds;
                   if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass;
                     if (digestErrorClass) { try { onEvent?.({ event: 'chat_model_failed', code: tried.errorCode ?? digestErrorClass, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ } }
@@ -2012,7 +2041,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // retrievalAsked). Appended to the whole question it would dilute the 50% relevance floor, so it takes the third topic slot instead.
             const clauseAsked = pedContextOn() && holdingLines.length === 0 && !medicalSmuggled(declineMessage) && COVERAGE_ASK.test(declineMessage) && chronicConditionIdsIn(declineMessage).length > 0 ? withPedFocus(retrievalAsked) : retrievalAsked;
             if (!digestAnswer && mode !== 'vector' && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
-              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : clauseAsked });
+              const candidates = await keywordClauses({ householdId, documents: context.documents, leftOutDocumentIds, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : clauseAsked });
               if (generalExclusion) {
                 // "What is not covered?": the exclusion clauses themselves, three at most.
                 clauseHits = exclusionWindows(candidates).map(item => ({ ...item.clause, window: item.window, excluded: true, blockIndex: item.blockIndex }));
@@ -2213,7 +2242,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               && !context.facts.some(fact => fact.factKey.startsWith('ncb_') && fact.sourceTier === 'own_pdf' && fact.value?.bp > 0)) {
               // Review R2c: only the person's own schedule document may back a No. A linked insurer wording document (own: false) is generic text, not this person's printed row.
               const ownDocumentIds = new Set(context.documents.filter(item => item.own === true).map(item => item.documentId));
-              const bonusCandidates = ownDocumentIds.size > 0 ? await keywordClauses({ householdId, documents: context.documents, message: 'cumulative bonus no claim bonus' }) : [];
+              const bonusCandidates = ownDocumentIds.size > 0 ? await keywordClauses({ householdId, documents: context.documents, leftOutDocumentIds, message: 'cumulative bonus no claim bonus' }) : [];
               scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: bonusCandidates.filter(clause => ownDocumentIds.has(clause.documentId)) });
               // Review round 2: a holding can be built from a wording booklet upload, so "own" is not enough; the row must come from a policy_schedule document.
               if (scheduleRowHit) {
@@ -2322,12 +2351,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (claimWaitText === null) claimWaitText = CLAIM_AFTER_WAIT_NOT_FOUND;
             }
             let model = null;
+            let providerUnavailable = false;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
               model = digestAnswer.model;
             } else {
-              model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !scheduleGap && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), answerFromBundle({
                   env, gateway, authorize: chatAuthorizer({ householdId, adultId: principal.adultId }), loadKnownIdentifiers, onEvent, householdId, context, intent,
                   questionTexts: { raw: rawMessage, asked, canonical: route?.canonical || null, decline: declineMessage, earlier: history.filter(turn => turn.role === 'user').flatMap(turn => [turn.text, withRelationWords(resolveMembers(turn.text, members).tokenised)]) },
@@ -2336,7 +2366,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   startedAt, deadlineAt: state.deadlineAt, reserves: { answerCallMs: WORDING_WAIT_RESERVE_MS, codeMs: MODEL_ANSWER_RESERVE_MS }, signal,
                   // A refused bundle call was still paid for: its tokens and cost join the turn's.
                   onSpent: meta => { digestSpent = { tokensIn: (digestSpent?.tokensIn ?? 0) + (meta.tokensIn ?? 0), tokensOut: (digestSpent?.tokensOut ?? 0) + (meta.tokensOut ?? 0), costUsd: (digestSpent?.costUsd ?? 0) + (meta.costUsd ?? 0) }; },
-                })) ?? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded }) : null;
+                })) ?? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded, holdingTags }) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
                 model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
@@ -2767,7 +2797,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? (isBareYesNo(model.headline) ? null : stripLeadingYesNo(model.headline)) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
                 .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length })), conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
-              const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: narrowed && answerSource === 'model' ? context.holdingIds : null };
+              const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: (narrowed || leftOut) && answerSource === 'model' ? context.holdingIds : null };
               guarded = guardTurnAnswer(guardTurn, guardOptions);
               if (!guarded.released && clarifications) {
                 try { onEvent?.({ event: 'chat_clarify_failed', code: 'CLARIFY_GUARD_DROPPED', checks: guarded.failedChecks, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
@@ -2824,6 +2854,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : undefined;
               if (status === 'unknown' && declineKind === null && memoryAnswer === null && clarifyResult?.source !== 'checklist' && PROVIDER_DOWN_CLASSES.includes(providerDownClass)) {
+                providerUnavailable = true;
                 clarifications = null; sources = []; usedFacts = []; factIds = [];
                 guarded = guardTurnAnswer({ ...guardTurn, status, text: PROVIDER_UNAVAILABLE_TEXT, headline: null, verdictLead: false, claimNote: false, caseQuestion: false, wording: [], facts: [], actions: [], codeRuleId: null, ruleResults: [], conditions: [], choices: [], clarifications: null }, { contacts: {} });
                 text = guarded.card.answer;
@@ -2839,7 +2870,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // A turn past its deadline (or whose client was told it timed out) is never stored: no partial answer, a retry is a clean turn.
             if (signal.aborted) throw coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504);
             text = scrubMemberPlaceholders(text);
-            if (privacyLine !== null) text = `${privacyLine}\n\n${text}`;
+            // KNO-353: the lines about ended policies are code text added after the guard, to the answer and the card alike. `holdingLines` holds every decline,
+            // memory, member, identity and chat-history reply; those, a clarifying question and the provider-unavailable text get no line.
+            const notesOwed = endedNotes.length > 0 && holdingLines.length === 0 && !guarded?.card?.clarifications && !providerUnavailable;
+            const withCodeLines = value => `${privacyLine !== null ? `${privacyLine}\n\n` : ''}${value}${notesOwed ? `\n\n${endedNotes.join('\n')}` : ''}`;
+            text = withCodeLines(text);
+            // WHY every policy, line or not: deleting any policy a stored turn names must remove the turn, and a decline keeps the trace it always had.
+            const answerHoldingIds = leftOut ? gathered.holdingIds : context.holdingIds;
             // R3 S7: the stored question and answer hold the person's own words and a member's name; member erasure finds a turn by its `member:<id>` trace id,
             // so every member the question named or the answer was about is listed, whichever path answered.
             // R3c NF5: a relation word that no single member answered to ("saas" with two in-laws) lists every member with that relation, so erasing any of them
@@ -2866,7 +2903,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 limitClass: ANSWER_CARD_LIMIT_VERDICT[guarded?.card?.limit] === cardVerdict ? guarded.card.limit : null,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(['member', 'claim_route'].includes(memoryAnswer?.intent) ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id), claimAnswer: memoryAnswer?.intent === 'claim_route' },
+              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...answerHoldingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : answerHoldingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(['member', 'claim_route'].includes(memoryAnswer?.intent) ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id), claimAnswer: memoryAnswer?.intent === 'claim_route' },
               sources: thread.sources ?? null,
             });
 
@@ -2891,7 +2928,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ...(modelErrorClass ? { model_error_class: modelErrorClass } : {}),
               facts_used: usedFacts.map(factView),
               sources,
-              card: privacyLine !== null && typeof guarded.card?.answer === 'string' ? { ...guarded.card, answer: `${privacyLine}\n\n${guarded.card.answer}` } : guarded.card,
+              card: (privacyLine !== null || notesOwed) && typeof guarded.card?.answer === 'string' ? { ...guarded.card, answer: withCodeLines(guarded.card.answer) } : guarded.card,
               computed: plan ? { version: plan.version, checks: plan.checks.map(check => ({ id: check.id, status: check.status, detail: check.detail, fact_ids: check.factIds })), summary: plan.summary, missing_inputs: plan.missingInputs } : null,
               open_conflicts: context.conflicts.filter(item => byKey.has(item.factKey)).map(item => ({ conflict_id: item.id, fact_key: item.factKey, holding_id: item.holdingId })),
               audio_retained: audioDocumentId !== null, created_at: clock().toISOString(),
