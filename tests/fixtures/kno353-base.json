@@ -1,0 +1,2448 @@
+{
+ "E6 a": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nKarvi Shield Plus: \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Karvi Shield Plus: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Karvi Shield Plus: \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\" Selvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-5619cf8e187895f1",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 1,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-k"
+    },
+    {
+     "id": "w-c5f67fb7ee636155",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 4,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-s"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nKarvi Shield Plus: \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E6 b": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nKarvi Shield Plus: \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Karvi Shield Plus: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Karvi Shield Plus: \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\" Selvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-5619cf8e187895f1",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 1,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-k"
+    },
+    {
+     "id": "w-c5f67fb7ee636155",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 4,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-s"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nKarvi Shield Plus: \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E9 a": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Dhruvika Arogya: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Dhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\" Morvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-4863d398ac087b1d",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 6,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    },
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E9 b": {
+  "answer": "Depends - check with your insurer. It says: \"Maternity expenses are covered up to Rs 55,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "It says: \"Maternity expenses are covered up to Rs 55,000 under this...\" (policy...",
+   "explanation": "It says: \"Maternity expenses are covered up to Rs 55,000 under this...\" (policy wording, page 1). Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-4c32d46e80d185cb",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Maternity expenses are covered up to Rs 55,000 under this policy.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. It says: \"Maternity expenses are covered up to Rs 55,000 under this…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E10 When does my policy end?": {
+  "answer": "This isn't in your documents or the insurer's wording.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "This isn't in your documents or the insurer's wording.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E10 Was ambulance covered under my expired policy?": {
+  "answer": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy...",
+   "explanation": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule). Ravuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-7e2acbc8e4e46754",
+     "factIds": [
+      "fact-hold-s-0"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "policy period",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "f-3a8d7b0d36521b68",
+     "factIds": [
+      "fact-hold-r-0"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "policy period",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E10 What was the ambulance cover last year?": {
+  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
+   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E11 Mere pichle policy mein ambulance cover tha kya?": {
+  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
+   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E11 Was ambulance covered in 2025?": {
+  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
+   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E12 a": {
+  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
+   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E12 b": {
+  "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find an ambulance limit in your documents or the insurer's wording for...",
+   "explanation": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find an ambulance limit in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E13 insurer": {
+  "answer": "- From the plan you confirmed: Cindrel Assurance - Ravuna Protect.\n- From the plan you confirmed: Pellivar General - Lumora Secure.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "- From the plan you confirmed: Cindrel Assurance - Ravuna Protect.",
+   "explanation": "- From the plan you confirmed: Pellivar General - Lumora Secure.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "- From the plan you confirmed: Cindrel Assurance - Ravuna Protect.\n- From the plan you confirmed: Pellivar General - Lumora Secure.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E13 list": {
+  "answer": "I can answer from the terms confirmed on your policy: for example room rent, waiting periods, co-payment, sub-limits and sum insured. What would you like to know?",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I can answer from the terms confirmed on your policy: for example room rent, waiting...",
+   "explanation": "I can answer from the terms confirmed on your policy: for example room rent, waiting periods, co-payment, sub-limits and sum insured. What would you like to know?",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I can answer from the terms confirmed on your policy: for example room rent, waiting periods, co-payment, sub-limits and sum insured. What would you like to know?",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E14 off Which medicine should I take for my fever?": {
+  "answer": "I can't give medical advice; please ask your doctor. I can tell you what your policy says about the treatment.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I can't give medical advice; please ask your doctor.",
+   "explanation": "I can tell you what your policy says about the treatment.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I can't give medical advice; please ask your doctor. I can tell you what your policy says about the treatment.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E14 off Will my claim be approved?": {
+  "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I can't decide or predict a claim: only your insurer decides on a claim.",
+   "explanation": "I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E14 cite Which medicine should I take for my fever?": {
+  "answer": "I can't give medical advice; please ask your doctor. I can tell you what your policy says about the treatment.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I can't give medical advice; please ask your doctor.",
+   "explanation": "I can tell you what your policy says about the treatment.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I can't give medical advice; please ask your doctor. I can tell you what your policy says about the treatment.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E14 cite Will my claim be approved?": {
+  "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I can't decide or predict a claim: only your insurer decides on a claim.",
+   "explanation": "I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E15 a": {
+  "answer": "Claim this on your group cover.\nMoney: the group cover pays Rs 90,000; paying yourself costs Rs 90,000; bonus at stake: Rs 1,50,000.\nWhy, for you: Your group cover is not cashless at this hospital, so it pays back after you file the bills. Not claiming on your retail cover keeps its no-claim bonus. Your retail cover also covers a family member with a declared long-term condition, so its bonus is worth keeping. This keeps the most money in your hand, as you prefer.\nOther option: pay this bill yourself and keep your covers unclaimed.\nThe final claim decision is your insurer's.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": "claim_route",
+   "headline": "Claim this on your group cover.",
+   "explanation": "Money: the group cover pays Rs 90,000; paying yourself costs Rs 90,000; bonus at stake: Rs 1,50,000. Why, for you: Your group cover is not cashless at this hospital, so it pays back after you file the bills. Not claiming on your retail cover keeps its no-claim bonus. Your retail",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-6e8a061625464ec0",
+     "factIds": [],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Where treatment is taken at a hospital outside the network of this policy, admissible expenses shall be paid by reimbursement on submission of the claim",
+     "label": "As printed",
+     "holdingId": "hold-quality"
+    },
+    {
+     "id": "w-64410966a901e9cf",
+     "factIds": [],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.",
+     "label": "As printed",
+     "holdingId": "hold-quality"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Claim this on your group cover.\nMoney: the group cover pays Rs 90,000; paying yourself costs Rs 90,000; bonus at stake: Rs 1,50,000.\nWhy, for you: Your group cover is not cashless at this hospital, so it pays back after you file the bills. Not claiming on your retail cover keeps its no-claim bonus. Your retail cover also covers a family member with a declared long-term condition, so its bonus is worth keeping. This keeps the most money in your hand, as you prefer.\nOther option: pay this bill yourself and keep your covers unclaimed.\nThe final claim decision is your insurer's.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E15 b": {
+  "answer": "Claim this on your group cover.\nMoney: the group cover pays Rs 90,000; paying yourself costs Rs 90,000; bonus at stake: Rs 1,50,000.\nWhy, for you: Your group cover is not cashless at this hospital, so it pays back after you file the bills. Not claiming on your retail cover keeps its no-claim bonus. Your retail cover also covers a family member with a declared long-term condition, so its bonus is worth keeping. This keeps the most money in your hand, as you prefer.\nOther option: pay this bill yourself and keep your covers unclaimed.\nThe final claim decision is your insurer's.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": "claim_route",
+   "headline": "Claim this on your group cover.",
+   "explanation": "Money: the group cover pays Rs 90,000; paying yourself costs Rs 90,000; bonus at stake: Rs 1,50,000. Why, for you: Your group cover is not cashless at this hospital, so it pays back after you file the bills. Not claiming on your retail cover keeps its no-claim bonus. Your retail",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-6e8a061625464ec0",
+     "factIds": [],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Where treatment is taken at a hospital outside the network of this policy, admissible expenses shall be paid by reimbursement on submission of the claim",
+     "label": "As printed",
+     "holdingId": "hold-quality"
+    },
+    {
+     "id": "w-64410966a901e9cf",
+     "factIds": [],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.",
+     "label": "As printed",
+     "holdingId": "hold-quality"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Claim this on your group cover.\nMoney: the group cover pays Rs 90,000; paying yourself costs Rs 90,000; bonus at stake: Rs 1,50,000.\nWhy, for you: Your group cover is not cashless at this hospital, so it pays back after you file the bills. Not claiming on your retail cover keeps its no-claim bonus. Your retail cover also covers a family member with a declared long-term condition, so its bonus is worth keeping. This keeps the most money in your hand, as you prefer.\nOther option: pay this bill yourself and keep your covers unclaimed.\nThe final claim decision is your insurer's.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E16": {
+  "answer": "2 people are listed on this policy.\nYou (Ravi Verma)\nSpouse (Asha Verma)",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "2 people are listed on this policy.",
+   "explanation": "You (Ravi Verma) Spouse (Asha Verma)",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-153050bdf2939d03",
+     "factIds": [],
+     "tier": "user_declaration",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": null,
+     "clause": null,
+     "quote": "2 people are listed on this policy."
+    },
+    {
+     "id": "w-ae7be4d4749b2e7f",
+     "factIds": [],
+     "tier": "user_declaration",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": null,
+     "clause": null,
+     "quote": "You (Ravi Verma)"
+    },
+    {
+     "id": "w-f93c6039857fd175",
+     "factIds": [],
+     "tier": "user_declaration",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": null,
+     "clause": null,
+     "quote": "Spouse (Asha Verma)"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "2 people are listed on this policy.\nYou (Ravi Verma)\nSpouse (Asha Verma)",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E18 a": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\" Morvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    },
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E18 b": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\" Morvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    },
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E18 c": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\" Morvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    },
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E18 d": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Lumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\" Morvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    },
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nLumora Secure: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\nMorvane Health Plus: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E19 a": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Selvane Family Cover: \"Ambulance charges...",
+   "explanation": "From the insurers' wording for your plans: Selvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\" Dhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-c5f67fb7ee636155",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 4,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "w-4863d398ac087b1d",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 6,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E19 b": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Selvane Family Cover: \"Ambulance charges...",
+   "explanation": "From the insurers' wording for your plans: Selvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\" Dhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-c5f67fb7ee636155",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 4,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "w-4863d398ac087b1d",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 6,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E21": {
+  "answer": "From the insurers' wording for your plans:\nRavuna Protect; Morvane Health Plus: \"The sum insured is restored once in a policy year after it is used up.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Ravuna Protect; Morvane Health Plus: \"The...",
+   "explanation": "From the insurers' wording for your plans: Ravuna Protect; Morvane Health Plus: \"The sum insured is restored once in a policy year after it is used up.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-0e76869c4864aa95",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "The sum insured is restored once in a policy year after it is used up.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nRavuna Protect; Morvane Health Plus: \"The sum insured is restored once in a policy year after it is used up.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 1
+ },
+ "E22": {
+  "answer": "It says: INR 12,300.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "It says what the wording prints.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "premium total",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "It says: INR 12,300.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E24 a off": {
+  "answer": "From the insurers' wording for your plans:\nMorvane Health Plus; Selvane Family Cover: \"Room rent is limited to Rs 6,000 per day.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Morvane Health Plus; Selvane Family Cover:...",
+   "explanation": "From the insurers' wording for your plans: Morvane Health Plus; Selvane Family Cover: \"Room rent is limited to Rs 6,000 per day.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-5dfcd2f8370e4d0a",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Room rent is limited to Rs 6,000 per day.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nMorvane Health Plus; Selvane Family Cover: \"Room rent is limited to Rs 6,000 per day.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E24 b off": {
+  "answer": "Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).\nSelvane Family Cover: I have not read the sum insured for this policy yet.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).",
+   "explanation": "Selvane Family Cover: I have not read the sum insured for this policy yet.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Morvane Health Plus: Sum insured: INR 10,00,000 (from your policy schedule).\nSelvane Family Cover: I have not read the sum insured for this policy yet.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E24 c off": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E24 a cite": {
+  "answer": "From the insurers' wording for your plans:\nMorvane Health Plus; Selvane Family Cover: \"Room rent is limited to Rs 6,000 per day.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "From the insurers' wording for your plans: Morvane Health Plus; Selvane Family Cover:...",
+   "explanation": "From the insurers' wording for your plans: Morvane Health Plus; Selvane Family Cover: \"Room rent is limited to Rs 6,000 per day.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-5dfcd2f8370e4d0a",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Room rent is limited to Rs 6,000 per day.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "From the insurers' wording for your plans:\nMorvane Health Plus; Selvane Family Cover: \"Room rent is limited to Rs 6,000 per day.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 1
+ },
+ "E24 b cite": {
+  "answer": "It says: \"Ambulance charges are payable up to Rs 2,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "It says: \"Ambulance charges are payable up to Rs 2,500 per...\" (policy wording, page 1).",
+   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "It says: \"Ambulance charges are payable up to Rs 2,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E24 c cite": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 a off Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\n\"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs...",
+   "explanation": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\" \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    },
+    {
+     "id": "w-5619cf8e187895f1",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 1,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-k"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\n\"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 b off Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\n\"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs...",
+   "explanation": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\" \"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    },
+    {
+     "id": "w-5619cf8e187895f1",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 1,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-k"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 5,500 per hospitalisation.\"\n\"Ambulance charges are payable up to Rs 1,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 c off Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 7,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs...",
+   "explanation": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs 7,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-436de4d5d6287467",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 7,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 7,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 a off What is my sum insured?": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 b off What is my sum insured?": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 c off What is my sum insured?": {
+  "answer": "Sum insured: INR 4,00,000 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Sum insured: INR 4,00,000 (from your policy schedule).",
+   "explanation": "",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Sum insured: INR 4,00,000 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 a cite Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 5,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "It says: \"Ambulance charges are payable up to Rs 5,500 per...\" (policy wording, page 1).",
+   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 5,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E25 b cite Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 5,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "It says: \"Ambulance charges are payable up to Rs 5,500 per...\" (policy wording, page 1).",
+   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-bb8809a1a1463ec0",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 5,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-l"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 5,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E25 c cite Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 7,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "It says: \"Ambulance charges are payable up to Rs 7,500 per...\" (policy wording, page 1).",
+   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-436de4d5d6287467",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 7,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 7,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E25 a cite What is my sum insured?": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 b cite What is my sum insured?": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E25 c cite What is my sum insured?": {
+  "answer": "Sum insured: INR 4,00,000 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Sum insured: INR 4,00,000 (from your policy schedule).",
+   "explanation": "",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Sum insured: INR 4,00,000 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E26 off Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nNirmaya Delta Care: \"Ambulance charges are payable up to Rs 3,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Nirmaya Delta Care: \"Ambulance charges are...",
+   "explanation": "From the insurers' wording for your plans: Nirmaya Delta Care: \"Ambulance charges are payable up to Rs 3,500 per hospitalisation.\" Dhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-f1d5958d38b5d7a8",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 3,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-n"
+    },
+    {
+     "id": "w-4863d398ac087b1d",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 6,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nNirmaya Delta Care: \"Ambulance charges are payable up to Rs 3,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E26 off What is my sum insured?": {
+  "answer": "Nirmaya Delta Care: Sum insured: INR 7,00,000 (from your policy schedule).\nDhruvika Arogya: Sum insured: INR 20,00,000 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Nirmaya Delta Care: Sum insured: INR 7,00,000 (from your policy schedule).",
+   "explanation": "Dhruvika Arogya: Sum insured: INR 20,00,000 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-12ed29d948335f31",
+     "factIds": [
+      "fact-hold-n-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-n"
+    },
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Nirmaya Delta Care: Sum insured: INR 7,00,000 (from your policy schedule).\nDhruvika Arogya: Sum insured: INR 20,00,000 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E26 off When does my policy end?": {
+  "answer": "This isn't in your documents or the insurer's wording.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "This isn't in your documents or the insurer's wording.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E26 cite Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 3,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "It says: \"Ambulance charges are payable up to Rs 3,500 per...\" (policy wording, page 1).",
+   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-f1d5958d38b5d7a8",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 3,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-n"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 3,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E26 cite What is my sum insured?": {
+  "answer": "Nirmaya Delta Care: Sum insured: INR 7,00,000 (from your policy schedule).\nDhruvika Arogya: Sum insured: INR 20,00,000 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Nirmaya Delta Care: Sum insured: INR 7,00,000 (from your policy schedule).",
+   "explanation": "Dhruvika Arogya: Sum insured: INR 20,00,000 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-12ed29d948335f31",
+     "factIds": [
+      "fact-hold-n-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-n"
+    },
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "sum insured",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Nirmaya Delta Care: Sum insured: INR 7,00,000 (from your policy schedule).\nDhruvika Arogya: Sum insured: INR 20,00,000 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E26 cite When does my policy end?": {
+  "answer": "This isn't in your documents or the insurer's wording.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "This isn't in your documents or the insurer's wording.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 1
+ },
+ "E27 a off Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs...",
+   "explanation": "From the insurer's wording for your plan: \"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurer's wording for your plan:\n\"Ambulance charges are payable up to Rs 2,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E27 b off Is ambulance covered?": {
+  "answer": "I do not have an ambulance limit confirmed for your policy yet.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I do not have an ambulance limit confirmed for your policy yet.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I do not have an ambulance limit confirmed for your policy yet.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E27 a off What is my sum insured?": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E27 b off What is my sum insured?": {
+  "answer": "I do not have the sum insured confirmed for your policy yet.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I do not have the sum insured confirmed for your policy yet.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I do not have the sum insured confirmed for your policy yet.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E27 a cite Is ambulance covered?": {
+  "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 2,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "It says: \"Ambulance charges are payable up to Rs 2,500 per...\" (policy wording, page 1).",
+   "explanation": "Source: the insurer's general wording for your plan, not your uploaded documents.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-fb06c52db4f3d911",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 2,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. It says: \"Ambulance charges are payable up to Rs 2,500 per…\" (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "model",
+  "calls": 1
+ },
+ "E27 b cite Is ambulance covered?": {
+  "answer": "I do not have an ambulance limit confirmed for your policy yet.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I do not have an ambulance limit confirmed for your policy yet.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I do not have an ambulance limit confirmed for your policy yet.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E27 a cite What is my sum insured?": {
+  "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I could not find the sum insured in your documents or the insurer's wording for your plan.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E27 b cite What is my sum insured?": {
+  "answer": "I do not have the sum insured confirmed for your policy yet.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "I do not have the sum insured confirmed for your policy yet.",
+   "explanation": "",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "I do not have the sum insured confirmed for your policy yet.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "E30 swapped": {
+  "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "From the insurers' wording for your plans: Selvane Family Cover: \"Ambulance charges...",
+   "explanation": "From the insurers' wording for your plans: Selvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\" Dhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\" Source: the insurer's general wording for your plan, not your",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "w-c5f67fb7ee636155",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 4,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "w-4863d398ac087b1d",
+     "factIds": [],
+     "tier": "ida_wording",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "Ambulance charges are payable up to Rs 6,500 per hospitalisation.",
+     "label": "From the insurer's wording, not checked",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. From the insurers' wording for your plans:\nSelvane Family Cover: \"Ambulance charges are payable up to Rs 4,500 per hospitalisation.\"\nDhruvika Arogya: \"Ambulance charges are payable up to Rs 6,500 per hospitalisation.\"\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X10 Was ambulance covered under my expired policy?": {
+  "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nSelvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).",
+   "explanation": "Selvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule). Ravuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule). Ravuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-44542e89b0cdf3f7",
+     "factIds": [
+      "fact-hold-s-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "f-7e2acbc8e4e46754",
+     "factIds": [
+      "fact-hold-s-0"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "policy period",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-r"
+    },
+    {
+     "id": "f-3a8d7b0d36521b68",
+     "factIds": [
+      "fact-hold-r-0"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "policy period",
+     "label": "Read from your policy schedule, not yet confirmed by you",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nSelvane Family Cover: Policy period: 2024-01-01 to 2025-03-05 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).\nRavuna Protect: Policy period: 2026-06-01 to 2027-05-31 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X10 What was the ambulance cover last year?": {
+  "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).",
+   "explanation": "Ravuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-44542e89b0cdf3f7",
+     "factIds": [
+      "fact-hold-s-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-s"
+    },
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Selvane Family Cover: Ambulance cover limit: INR 4,500 (from your policy schedule).\nRavuna Protect: Ambulance cover limit: INR 7,500 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X11 Mere pichle policy mein ambulance cover tha kya?": {
+  "answer": "Depends - check with your insurer. Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "answer_depends:turn",
+   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
+   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-7341d7d8ee560d2c",
+     "factIds": [
+      "fact-hold-k-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-k"
+    },
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X11 Was ambulance covered in 2025?": {
+  "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).",
+   "explanation": "Dhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-7341d7d8ee560d2c",
+     "factIds": [
+      "fact-hold-k-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-k"
+    },
+    {
+     "id": "f-a9337627860bd845",
+     "factIds": [
+      "fact-hold-d-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-d"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Karvi Shield Plus: Ambulance cover limit: INR 1,500 (from your policy schedule).\nDhruvika Arogya: Ambulance cover limit: INR 6,500 (from your policy schedule).",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X12 a": {
+  "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "fact_verdict:fact-hold-m-1",
+   "headline": "Your ambulance cover is up to INR 2,500.",
+   "explanation": "Read from your policy schedule, not yet confirmed by you.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-848e7714f1418259",
+     "factIds": [
+      "fact-hold-m-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-m"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 2,500. Read from your policy schedule, not yet confirmed by you.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X12 b": {
+  "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 7,500. Read from your policy schedule, not yet confirmed by you.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "evidence_found",
+   "verdict": "depends",
+   "ruleResultId": "fact_verdict:fact-hold-r-1",
+   "headline": "Your ambulance cover is up to INR 7,500.",
+   "explanation": "Read from your policy schedule, not yet confirmed by you.",
+   "conditions": [],
+   "sources": [
+    {
+     "id": "f-04defef8d5673948",
+     "factIds": [
+      "fact-hold-r-1"
+     ],
+     "tier": "own_pdf",
+     "status": "extracted_unverified",
+     "view": null,
+     "page": 1,
+     "clause": null,
+     "quote": "ambulance limit",
+     "label": "Not confirmed",
+     "holdingId": "hold-r"
+    }
+   ],
+   "gaps": [],
+   "actions": [],
+   "followups": [],
+   "speech": null,
+   "answer": "Depends - check with your insurer. Your ambulance cover is up to INR 7,500. Read from your policy schedule, not yet confirmed by you.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ },
+ "X32": {
+  "answer": "Your nominee is listed on your policy schedule. I don't show names in this chat.",
+  "card": {
+   "contract": "answer-card/v1",
+   "status": "unknown",
+   "verdict": "unknown",
+   "ruleResultId": null,
+   "headline": "Your nominee is listed on your policy schedule.",
+   "explanation": "I don't show names in this chat.",
+   "conditions": [],
+   "sources": [],
+   "gaps": [],
+   "actions": [
+    {
+     "kind": "ask_followup",
+     "label": "Ask a related question"
+    }
+   ],
+   "followups": [],
+   "speech": null,
+   "answer": "Your nominee is listed on your policy schedule. I don't show names in this chat.",
+   "legalReview": "pending"
+  },
+  "answer_source": "deterministic",
+  "calls": 0
+ }
+}
